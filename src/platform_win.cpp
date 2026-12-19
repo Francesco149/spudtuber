@@ -98,6 +98,16 @@ int platform_list_dir(const char* path, void (*each)(const char*, bool, void*), 
 }
 bool platform_copy_file(const char* from, const char* to) { wchar_t a[1200], b[1200]; widen(a, 1200, from); widen(b, 1200, to); return CopyFileW(a, b, FALSE) != 0; }
 
+void platform_fit_window(int* w, int* h) {
+    RECT r;
+    HDC dc = GetDC(nullptr); // the manifest makes this the real scale of the main screen
+    float scale = dc ? (float)GetDeviceCaps(dc, LOGPIXELSX) / 96.0f : 1;
+    if (dc) ReleaseDC(nullptr, dc);
+    if (!SystemParametersInfoW(SPI_GETWORKAREA, 0, &r, 0) || scale < 0.5f) return;
+    int mw = (int)((float)(r.right - r.left) / scale) - 60, mh = (int)((float)(r.bottom - r.top) / scale) - 70; // frame and title bar
+    if (*w > mw && mw > 400) *w = mw;
+    if (*h > mh && mh > 300) *h = mh;
+}
 void platform_window_ready(void) {
     HWND w = (HWND)sapp_win32_get_hwnd();
     HICON big = (HICON)LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, 0, 0, LR_DEFAULTSIZE | LR_SHARED);

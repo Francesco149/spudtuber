@@ -55,6 +55,7 @@ bool platform_copy_file(const char* from, const char* to) {
     file_unmap(&m);
     return ok;
 }
+void platform_fit_window(int* w, int* h) { (void)w; (void)h; }
 void platform_window_ready(void) {}
 void platform_set_on_top(bool on) { NSWindow* w = (__bridge NSWindow*)sapp_macos_get_window(); w.level = on ? NSFloatingWindowLevel : NSNormalWindowLevel; }
 const char* platform_system_font(void) { const char* f = "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc"; return file_exists(f) ? f : NULL; }

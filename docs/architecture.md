@@ -30,6 +30,7 @@ config.json <-> config.c <- warudo_scene.c
 ```
 spudtuber --data DIR --avatar FILE --camera file:face.y4m --shot out.png --frames 120    one picture, then quit
           --film out.bgra --frames N    every frame as raw BGRA, for ffmpeg -f rawvideo -pix_fmt bgra
+          --click T,X,Y  --key T,CODE   input after T seconds, through the program's own event path
           --demo                  synthetic head and face motion instead of a camera
           --shot-panel N          the picture includes the panel at page N
           --bench SECONDS         frame times, CPU, memory, tracking speed in the log, then quit

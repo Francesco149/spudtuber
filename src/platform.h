@@ -14,6 +14,7 @@ bool platform_is_dir(const char* path);
 bool platform_make_dir(const char* path);
 int platform_list_dir(const char* path, void (*each)(const char* name, bool dir, void* user), void* user);
 bool platform_copy_file(const char* from, const char* to);
+void platform_fit_window(int* w, int* h);                  // shrink a wanted window size to what the screen has room for
 void platform_window_ready(void);                          // once, after the window exists
 void platform_set_on_top(bool on);
 const char* platform_system_font(void);                    // a font with Japanese glyphs, or NULL

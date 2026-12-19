@@ -27,7 +27,8 @@ static struct {
     LipSync* lips; void* mic; double mic_retry;
     RenderOutput* share; SharedOutput* shared; int share_w, share_h;
     char bg_path[1024];
-    double last, next_frame, fps_t, loaded_at; int slow; int fps_n; double work;
+    struct { double t; float x, y; int key, step; bool done; } act[24]; int act_count; double started;
+    bool minimised; int view_w, view_h; double last, next_frame, fps_t, loaded_at; int slow; int fps_n; double work;
     int drag_button; bool shot_panel; FILE* film; int film_left;
     // command line
     char shot[1024]; int shot_frame, frame; double bench; double bench_start; char cli_avatar[1024], cli_scene[256], cli_camera[512], cli_config[1024]; bool temp_config; int w, h;
@@ -325,10 +326,10 @@ static void init(void) {
     tracker_start(asset_face, asset_face_size); // configured first, so a camera that is set to off is never opened
     app_scan_library();
     warudo_find(&app.warudo);
-    app.offer_warudo = app.warudo.present && app.warudo.scene_count > 0 && !app.cfg.warudo_asked && !M.temp_config;
+    app.offer_warudo = app.warudo.present && app.warudo.scene_count > 0 && !app.cfg.warudo_asked && (!M.temp_config || M.act_count);
     app.panel = !app.no_ui;
     if (!*M.cli_scene || !app_import_warudo(M.cli_scene)) app_load_avatar(*M.cli_avatar ? M.cli_avatar : app.cfg.avatar);
-    M.last = M.fps_t = time_now();
+    M.started = M.last = M.fps_t = time_now();
 }
 static void bench_tick(double dt, double work_ms) {
     if (M.bench <= 0 || app.load != LOAD_IDLE || !app.avatar) return;
@@ -367,6 +368,7 @@ static void watch_speed(double now) { // called twice a second
     M.slow = 0;
     app_notice(false, "Switched to the %s preset to keep it smooth. You can change it on the Speed page.", names[q]);
 }
+static void run_script(double t);
 static void frame(void) {
     // The frame limit keeps its own timetable: on a 144 Hz display 60 is reached by waiting for two or three refreshes
     // in turn, not by rounding every frame the same way.
@@ -376,6 +378,7 @@ static void frame(void) {
     double dt = now - M.last;
     M.last = now;
     double t0 = now;
+    if (M.act_count) run_script(now - M.started);
     if (app.load == LOAD_RUNNING && M.load_done) finish_load();
     tracker_configure(*M.cli_camera ? M.cli_camera : app.cfg.camera, app.cfg.track_fps, app.cfg.track_quality, app.cfg.track_threads, app.panel && app.cfg.preview && !sapp_is_fullscreen());
     if (app.test_motion) demo_track(&app.track, now - M.bench_start);
@@ -389,7 +392,8 @@ static void frame(void) {
         rig_update(app.rig, &app.track, &app.cfg.rig, app.cam.eye, (float)dt, app.pose);
         cloth_update(app.cloth, app.pose, &app.cfg.cloth, (float)dt);
     }
-    int w = sapp_width(), h = sapp_height();
+    if (!M.minimised && sapp_width() >= 32 && sapp_height() >= 32) { M.view_w = sapp_width(); M.view_h = sapp_height(); }
+    int w = maxi(M.view_w, 32), h = maxi(M.view_h, 32); // a minimised window has no size, but OBS still wants the picture
     render_scene(app.pose, &app.cam, &app.cfg.render, w, h);
     update_share(w, h);
     if (*M.shot && app.avatar && app.load == LOAD_IDLE && M.bench <= 0 && ++M.frame >= M.shot_frame) { str_copy(M.shot_path, sizeof M.shot_path, M.shot); M.shot[0] = 0; M.shot_frame = -1; }
@@ -440,8 +444,10 @@ static void key(const sapp_event* e) {
     }
 }
 static void event(const sapp_event* e) {
+    if (e->type == SAPP_EVENTTYPE_ICONIFIED) { M.minimised = true; return; }
+    if (e->type == SAPP_EVENTTYPE_RESTORED) M.minimised = false;
     if (e->type == SAPP_EVENTTYPE_FILES_DROPPED) { app_add_avatar(sapp_get_dropped_file_path(0)); return; }
-    if (e->type == SAPP_EVENTTYPE_RESIZED && !M.temp_config && !sapp_is_fullscreen()) {
+    if (e->type == SAPP_EVENTTYPE_RESIZED && !M.minimised && e->window_width >= 200 && !M.temp_config && !sapp_is_fullscreen()) {
         app.cfg.window_w = (int)((float)e->window_width);
         app.cfg.window_h = (int)((float)e->window_height);
         app_mark_dirty();
@@ -466,6 +472,19 @@ static void event(const sapp_event* e) {
         app_mark_dirty();
         break;
     default: break;
+    }
+}
+// test script: --click SECONDS,X,Y (window points) and --key SECONDS,CODE go through the same path as real input
+static void run_script(double t) {
+    for (int i = 0; i < M.act_count; i++) {
+        if (M.act[i].done || t < M.act[i].t) continue;
+        sapp_event e = {.window_width = (int)(sapp_widthf() / sapp_dpi_scale()), .window_height = (int)(sapp_heightf() / sapp_dpi_scale()), .framebuffer_width = sapp_width(), .framebuffer_height = sapp_height(),
+                        .mouse_x = M.act[i].x * sapp_dpi_scale(), .mouse_y = M.act[i].y * sapp_dpi_scale(), .key_code = (sapp_keycode)M.act[i].key};
+        int step = M.act[i].step++;
+        if (M.act[i].key) { e.type = SAPP_EVENTTYPE_KEY_DOWN; event(&e); e.type = SAPP_EVENTTYPE_KEY_UP; event(&e); M.act[i].done = true; continue; }
+        e.type = step == 0 ? SAPP_EVENTTYPE_MOUSE_MOVE : step == 2 ? SAPP_EVENTTYPE_MOUSE_DOWN : SAPP_EVENTTYPE_MOUSE_UP; // a few frames apart, as a hand would
+        if (step != 1 && step != 3) event(&e);
+        if (step >= 4) M.act[i].done = true;
     }
 }
 static void cleanup(void) {
@@ -494,6 +513,8 @@ sapp_desc sokol_main(int argc, char* argv[]) {
         else if (!strcmp(a, "--config")) { str_copy(M.cli_config, sizeof M.cli_config, v); i++; }
         else if (!strcmp(a, "--data")) { str_copy(app.data_dir, sizeof app.data_dir, v); i++; }
         else if (!strcmp(a, "--shot")) { str_copy(M.shot, sizeof M.shot, v); M.temp_config = true; i++; }
+        else if (!strcmp(a, "--click") && M.act_count < ARRAY_LEN(M.act)) { sscanf(v, "%lf,%f,%f", &M.act[M.act_count].t, &M.act[M.act_count].x, &M.act[M.act_count].y); M.act_count++; i++; }
+        else if (!strcmp(a, "--key") && M.act_count < ARRAY_LEN(M.act)) { sscanf(v, "%lf,%d", &M.act[M.act_count].t, &M.act[M.act_count].key); M.act_count++; i++; }
         else if (!strcmp(a, "--film")) { M.film = fopen(v, "wb"); M.temp_config = true; i++; } // --frames raw BGRA pictures into one file
         else if (!strcmp(a, "--frames")) { M.shot_frame = atoi(v); i++; }
         else if (!strcmp(a, "--bench")) { M.bench = atof(v); M.temp_config = true; i++; }
@@ -513,7 +534,11 @@ sapp_desc sokol_main(int argc, char* argv[]) {
     log_line("spudtuber " SPUD_VERSION ", %s", face_tracker_cpu());
     config_load(&app.cfg, *M.cli_config ? M.cli_config : app.config_path);
     if (*quality) { config_apply_quality(&app.cfg, atoi(quality)); app.cfg.quality_auto = false; }
-    if (M.w < 64 || M.h < 64) { M.w = app.cfg.window_w; M.h = app.cfg.window_h; }
+    if (M.w < 64 || M.h < 64) {
+        M.w = app.cfg.window_w;
+        M.h = app.cfg.window_h;
+        platform_fit_window(&M.w, &M.h);
+    }
     return (sapp_desc){.init_cb = init, .frame_cb = frame, .cleanup_cb = cleanup, .event_cb = event, .width = M.w, .height = M.h, .depth_format = SAPP_PIXELFORMAT_NONE,
                        .sample_count = 1, .window_title = "Spudtuber", .high_dpi = true, .enable_dragndrop = true, .max_dropped_file_path_length = 4096,
                        .enable_clipboard = true, .clipboard_size = 8192, .icon.sokol_default = false, .logger.func = slog_func};
