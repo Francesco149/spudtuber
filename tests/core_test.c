@@ -39,7 +39,7 @@ static void test_json(void) {
 static void test_config(void) {
     Config *a = XNEW(Config), *b = XNEW(Config);
     config_default(a);
-    a->rig.bone_offset[HB_HEAD] = v3(1, 2, 3);
+    a->rig.pose.bone_offset[HB_HEAD] = v3(1, 2, 3);
     a->rig.curve[FS_JAW_OPEN] = (ShapeCurve){0.1f, 0.9f, 0, 1};
     a->rig.mirror = false;
     str_copy(a->camera, sizeof a->camera, "A \"quoted\" \\ camera \xE3\x82\xAB");
@@ -50,7 +50,27 @@ static void test_config(void) {
     CHECK(!strcmp(t, u), "settings change when saved and loaded");
     CHECK(!strcmp(a->camera, b->camera), "camera name");
     free(u);
-    size_t n = strlen(t);
+    size_t n;
+    // each avatar keeps its own pose, also in the file
+    a->rig.pose.arm_angle = 33;
+    config_switch_avatar(a, "avatars/b.vrm");
+    CHECK(a->rig.pose.arm_angle != 33 && a->rig.pose.bone_offset[HB_HEAD].x == 0, "a new avatar starts with the default pose");
+    a->rig.pose.arm_angle = 44;
+    free(t);
+    t = config_to_json(a);
+    config_default(b);
+    CHECK(config_from_json(b, t, strlen(t)) && b->pose_count == 1 && b->rig.pose.arm_angle == 44, "poses in the file");
+    config_switch_avatar(b, "");
+    CHECK(b->rig.pose.arm_angle == 33 && b->rig.pose.bone_offset[HB_HEAD].y == 2 && b->pose_count == 1, "the first avatar's pose comes back");
+    for (int i = 0; i < 100; i++) { char n[32]; str_format(n, sizeof n, "avatars/%d.vrm", i); config_switch_avatar(b, n); }
+    CHECK(b->pose_count == MAX_POSES, "%d poses", b->pose_count);
+    // files from before version 2 hold the old defaults, not choices
+    static const char* const old = "{\"preview\": 1, \"motion\": {\"mirror\": 0, \"arm_angle\": 72, \"elbow_bend\": 40, \"idle\": 0.3}, \"bone_offsets\": {\"Head\": [1, 2, 3]}}";
+    config_default(b);
+    float arms = b->rig.pose.arm_angle;
+    CHECK(config_from_json(b, old, strlen(old)), "old file");
+    CHECK(b->rig.mirror && !b->preview && b->rig.pose.arm_angle == arms && b->rig.pose.elbow_bend == 40 && b->rig.idle == 0.3f && b->rig.pose.bone_offset[HB_HEAD].z == 3, "old file's values");
+    n = strlen(t);
     for (int i = 0; i < 3000; i++) { // a damaged file may lose settings but must not break anything
         char* c = xstrdup(t);
         for (int k = 0; k < 4; k++) c[rnd() % n] = (char)(rnd() % 96 + 32);
@@ -112,6 +132,59 @@ static void test_motion(const char* path) {
     free(last); free(s);
     cloth_free(c); rig_free(r); pose_free(p); avatar_free(a);
 }
+static vec3 bone_at(const Avatar* a, const Pose* p, int b) { const float* m = p->world[a->human[b]].m; return v3(m[12], m[13], m[14]); }
+static void run_rig(Rig* r, const TrackFrame* t, const RigSettings* s, Pose* p, float seconds) { for (int i = 0; i < (int)(seconds * 60); i++) rig_update(r, t, s, v3(0, 0.7f, 3), 1 / 60.0f, p); }
+static void test_behaviour(const char* path) { // eyes, mirror, feet, arms
+    char err[200];
+    Avatar* a = avatar_load(path, err, sizeof err);
+    if (!a) return;
+    CHECK(a->eye_range.x > 1 && a->eye_range.y > 1 && a->eye_range.y < 12, "eye range %g %g", a->eye_range.x, a->eye_range.y);
+    Config* c = XNEW(Config);
+    config_default(c);
+    RigSettings* s = &c->rig;
+    CHECK(s->mirror && !s->plant_feet && !c->preview, "defaults");
+    s->idle = s->look_head = s->look_eyes = s->pendulum_amount = 0;
+    Pose* p = pose_create(a);
+    for (int mirror = 0; mirror < 2; mirror++) {
+        Rig* r = rig_create(a);
+        TrackFrame t = {.tracked = true, .head_rot = q_id(), .head_pos = {0, 0, -0.5f}};
+        s->mirror = mirror;
+        t.shape[FS_LOOK_DOWN_L] = t.shape[FS_LOOK_DOWN_R] = 0.3f; // a camera above the screen
+        run_rig(r, &t, s, p, 3);
+        quat head = p->world_r[a->human[HB_HEAD]];
+        vec3 e = q_to_euler(q_mul(q_conj(head), p->world_r[a->human[HB_L_EYE]]));
+        CHECK(v3_len(e) < 0.05f, "looking at the screen is looking ahead, not %g %g", e.x, e.y);
+        vec3 feet = bone_at(a, p, HB_L_FOOT), hips = bone_at(a, p, HB_HIPS);
+        t.shape[FS_LOOK_OUT_R] = t.shape[FS_LOOK_IN_L] = 5; // the person looks to their right, further than anybody can
+        t.head_pos.x = 0.1f;                                  // and moves there
+        t.head_pos.y = 0.05f;
+        run_rig(r, &t, s, p, 3);
+        e = q_to_euler(q_mul(q_conj(p->world_r[a->human[HB_HEAD]]), p->world_r[a->human[HB_L_EYE]]));
+        float side = mirror ? -1.0f : 1.0f;
+        CHECK(e.y * side > a->eye_range.y * 0.9f && e.y * side < a->eye_range.y * 1.01f, "eyes at %g of %g degrees", e.y, a->eye_range.y);
+        vec3 df = v3_sub(bone_at(a, p, HB_L_FOOT), feet), dh = v3_sub(bone_at(a, p, HB_HIPS), hips);
+        CHECK(dh.x * side > 0.01f && dh.y > 0.005f && fabsf(df.x - dh.x) < 0.004f && fabsf(df.y - dh.y) < 0.004f, "loose feet go along: hips %g %g, feet %g %g", dh.x, dh.y, df.x, df.y);
+        s->plant_feet = true;
+        s->slide = 0;
+        run_rig(r, &t, s, p, 3);
+        df = v3_sub(bone_at(a, p, HB_L_FOOT), feet);
+        CHECK(v3_len(df) < 0.004f, "planted feet moved %g mm", v3_len(df) * 1000);
+        s->plant_feet = false;
+        s->slide = 0.25f;
+        t = (TrackFrame){.tracked = true, .head_rot = q_id(), .head_pos = {0, 0, -0.5f}};
+        for (int i = 0; i < POSE_PRESETS; i++) { // every pose on both sides, and the arms stay out of the potato
+            pose_preset(&s->pose, i);
+            s->pose.uneven = s->pose.weight = 0;
+            run_rig(r, &t, s, p, 0.2f);
+            vec3 l = bone_at(a, p, HB_L_HAND), h = bone_at(a, p, HB_R_HAND);
+            CHECK(fabsf(l.x + h.x) < 0.02f && fabsf(l.y - h.y) < 0.01f && fabsf(l.z - h.z) < 0.02f, "pose %d is not even", i);
+            CHECK(rig_arm_angle(r) <= s->pose.arm_angle && h.x > 0.24f, "pose %d: a hand inside the body, %g", i, h.x);
+        }
+        pose_preset(&s->pose, 0);
+        rig_free(r);
+    }
+    pose_free(p); avatar_free(a); free(c);
+}
 static void fuzz_gltf(const char* path, double seconds) {
     size_t n;
     uint8_t *orig = file_read(path, &n), *d = (uint8_t*)xmalloc(n);
@@ -140,7 +213,7 @@ static void fuzz_gltf(const char* path, double seconds) {
 }
 int main(int argc, char** argv) {
     const char* glb = argc > 1 ? argv[1] : "assets/spud.glb";
-    test_math(); test_json(); test_config(); test_pendulum(); test_motion(glb);
+    test_math(); test_json(); test_config(); test_pendulum(); test_motion(glb); test_behaviour(glb);
     fuzz_gltf(glb, argc > 2 ? atof(argv[2]) : 20);
     printf(failed ? "%d checks failed\n" : "all fine\n", failed);
     return failed != 0;

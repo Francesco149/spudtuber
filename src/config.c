@@ -3,31 +3,35 @@
 #include "json.h"
 
 typedef enum FieldType { F_F, F_I, F_B, F_S, F_V3, F_V2 } FieldType;
-typedef struct Field { const char *group, *name; FieldType type; int offset, cap; float lo, hi; } Field;
+typedef struct Field { const char *group, *name; FieldType type; int offset, cap; float lo, hi; int since; } Field;
+// since: the default changed in that version of the file. Older files hold the old default, not a choice, so it is skipped.
+#define VERSION 2
 #define OFF(m) (int)offsetof(Config, m)
 #define STR(g, n, m) {g, n, F_S, OFF(m), (int)sizeof(((Config*)0)->m), 0, 0}
 static const Field fields[] = {
     STR("", "avatar", avatar), STR("", "camera", camera), STR("", "mic", mic), STR("", "background", background),
     {"", "quality", F_I, OFF(quality), 0, 0, 4}, {"", "quality_auto", F_B, OFF(quality_auto), 0, 0, 0}, {"", "fps", F_I, OFF(fps), 0, 10, 240},
     {"", "track_fps", F_I, OFF(track_fps), 0, 5, 60}, {"", "track_quality", F_I, OFF(track_quality), 0, 0, 2}, {"", "track_threads", F_I, OFF(track_threads), 0, 1, 4},
-    {"", "preview", F_B, OFF(preview), 0, 0, 0}, {"", "spout", F_B, OFF(spout), 0, 0, 0},
+    {"", "preview", F_B, OFF(preview), 0, 0, 0, 2}, {"", "spout", F_B, OFF(spout), 0, 0, 0},
     {"", "on_top", F_B, OFF(on_top), 0, 0, 0}, {"", "hide_hint", F_B, OFF(hide_hint), 0, 0, 0}, {"", "warudo_asked", F_B, OFF(warudo_asked), 0, 0, 0},
     {"", "window_w", F_I, OFF(window_w), 0, 320, 7680}, {"", "window_h", F_I, OFF(window_h), 0, 240, 4320},
     {"view", "yaw", F_F, OFF(view.yaw), 0, -360, 360}, {"view", "pitch", F_F, OFF(view.pitch), 0, -89, 89}, {"view", "distance", F_F, OFF(view.distance), 0, 0.02f, 100},
     {"view", "fov", F_F, OFF(view.fov), 0, 5, 120}, {"view", "focus", F_V3, OFF(view.focus), 0, -100, 100}, {"view", "framed", F_B, OFF(view.framed), 0, 0, 0},
-    {"motion", "mirror", F_B, OFF(rig.mirror), 0, 0, 0}, {"motion", "head_turn", F_V3, OFF(rig.head_turn), 0, -4, 4}, {"motion", "head_offset", F_V3, OFF(rig.head_offset), 0, -90, 90},
+    {"motion", "mirror", F_B, OFF(rig.mirror), 0, 0, 0, 2}, {"motion", "head_turn", F_V3, OFF(rig.head_turn), 0, -4, 4}, {"motion", "head_offset", F_V3, OFF(rig.head_offset), 0, -90, 90},
     {"motion", "head_move", F_V3, OFF(rig.head_move), 0, -10, 10}, {"motion", "head_move_limit", F_F, OFF(rig.head_move_limit), 0, 0, 5},
-    {"motion", "body_move", F_F, OFF(rig.body_move), 0, 0, 2}, {"motion", "slide", F_F, OFF(rig.slide), 0, 0, 3}, {"motion", "body_turn", F_F, OFF(rig.body_turn), 0, 0, 2},
+    {"motion", "body_move", F_F, OFF(rig.body_move), 0, 0, 2}, {"motion", "slide", F_F, OFF(rig.slide), 0, 0, 3}, {"motion", "plant_feet", F_B, OFF(rig.plant_feet), 0, 0, 0}, {"motion", "body_turn", F_F, OFF(rig.body_turn), 0, 0, 2},
     {"motion", "neck_comp", F_F, OFF(rig.neck_comp), 0, -2, 2}, {"motion", "chest_turn", F_F, OFF(rig.chest_turn), 0, -2, 2}, {"motion", "spine_turn", F_F, OFF(rig.spine_turn), 0, -2, 2},
     {"motion", "body_turn_axes", F_V3, OFF(rig.body_turn_axes), 0, -2, 2}, {"motion", "eye_move", F_V2, OFF(rig.eye_move), 0, -4, 4},
     {"motion", "eyes_together", F_B, OFF(rig.eyes_together), 0, 0, 0}, {"motion", "blink_together", F_B, OFF(rig.blink_together), 0, 0, 0}, {"motion", "limit_squint", F_B, OFF(rig.limit_squint), 0, 0, 0},
     {"motion", "blink_gain", F_F, OFF(rig.blink_gain), 0, 0, 10}, {"motion", "shape_gain", F_F, OFF(rig.shape_gain), 0, 0, 10}, {"motion", "clamp_shapes", F_B, OFF(rig.clamp_shapes), 0, 0, 0},
     {"motion", "look_head", F_F, OFF(rig.look_head), 0, 0, 1}, {"motion", "look_eyes", F_F, OFF(rig.look_eyes), 0, 0, 1},
-    {"motion", "smooth_turn", F_F, OFF(rig.smooth_turn), 0, 0, 2}, {"motion", "smooth_move", F_F, OFF(rig.smooth_move), 0, 0, 2}, {"motion", "smooth_shape", F_F, OFF(rig.smooth_shape), 0, 0, 2},
-    {"motion", "arm_angle", F_F, OFF(rig.arm_angle), 0, -90, 90}, {"motion", "arm_forward", F_F, OFF(rig.arm_forward), 0, -90, 90}, {"motion", "elbow_bend", F_F, OFF(rig.elbow_bend), 0, 0, 120},
+    {"motion", "smooth_turn", F_F, OFF(rig.smooth_turn), 0, 0, 2}, {"motion", "smooth_move", F_F, OFF(rig.smooth_move), 0, 0, 2}, {"motion", "smooth_shape", F_F, OFF(rig.smooth_shape), 0, 0, 2}, {"motion", "smooth_eyes", F_F, OFF(rig.smooth_eyes), 0, 0, 2},
     {"motion", "idle", F_F, OFF(rig.idle), 0, 0, 3}, {"motion", "auto_blink", F_B, OFF(rig.auto_blink), 0, 0, 0}, {"motion", "pendulum_amount", F_F, OFF(rig.pendulum_amount), 0, 0, 2},
     {"motion", "mouth_source", F_I, OFF(rig.mouth_source), 0, 0, 2}, {"motion", "mic_gain", F_F, OFF(rig.mic_gain), 0, 0, 10},
     {"motion", "position", F_V3, OFF(rig.position), 0, -100, 100}, {"motion", "turn", F_F, OFF(rig.turn), 0, -360, 360}, {"motion", "scale", F_F, OFF(rig.scale), 0, 0.01f, 100},
+#define POSE(n, lo, hi) {"pose", #n, F_F, OFF(rig.pose.n), 0, lo, hi}
+    POSE(arm_angle, -90, 90), POSE(arm_forward, -90, 90), POSE(elbow_bend, 0, 120), {"pose", "arm_clear", F_B, OFF(rig.pose.arm_clear), 0, 0, 0}, POSE(elbow_in, -90, 120), POSE(hand_turn, -180, 180), POSE(hand_lift, -90, 90),
+    POSE(fingers, 0, 4), POSE(shoulders, -40, 40), POSE(uneven, 0, 2), POSE(stance, -15, 40), POSE(toes, -60, 60), POSE(weight, -1, 1), POSE(back, -40, 40),
     {"cloth", "enabled", F_B, OFF(cloth.enabled), 0, 0, 0}, {"cloth", "amount", F_F, OFF(cloth.amount), 0, 0, 1}, {"cloth", "stiffness", F_F, OFF(cloth.stiffness), 0, 0, 5},
     {"cloth", "damping", F_F, OFF(cloth.damping), 0, 0, 5}, {"cloth", "gravity", F_F, OFF(cloth.gravity), 0, -5, 5}, {"cloth", "wind", F_F, OFF(cloth.wind), 0, 0, 2}, {"cloth", "hz", F_I, OFF(cloth.hz), 0, 30, 150},
     {"picture", "scale", F_F, OFF(render.scale), 0, 0.25f, 2}, {"picture", "msaa", F_I, OFF(render.msaa), 0, 1, 8}, {"picture", "fxaa", F_B, OFF(render.fxaa), 0, 0, 0},
@@ -61,7 +65,6 @@ void config_default(Config* c) {
                                  .light_intensity = 0.8f, .ambient_intensity = 0.2f, .light_yaw = -25, .light_pitch = 35, .shade_strength = 1, .outline_scale = 1};
     c->view = (ViewSettings){.yaw = 0, .pitch = 2, .distance = 1.2f, .fov = 30};
     c->track_threads = 1;
-    c->preview = true;
     c->window_w = 1100;
     c->window_h = 760;
     config_apply_quality(c, 2);
@@ -80,6 +83,59 @@ static void write_vec(JsonWriter* w, const char* key, const float* v, int n) {
 }
 static const char* const input_names[PI_COUNT] = {"head_x", "head_y", "head_z", "head_pitch", "head_yaw", "head_roll", "shape", "voice"};
 static const char* const output_names[3] = {"turn", "move", "scale"};
+
+static void read_field(const Field* f, const Json* v, void* p) {
+    if (!v) return;
+    switch (f->type) {
+    case F_F: *(float*)p = num_in(v, *(float*)p, f->lo, f->hi); break;
+    case F_I: *(int*)p = (int)num_in(v, (float)*(int*)p, f->lo, f->hi); break;
+    case F_B: *(bool*)p = json_num(v, *(bool*)p) != 0; break;
+    case F_S: if (v->type == JSON_STRING) str_copy((char*)p, (size_t)f->cap, v->str); break;
+    case F_V3: read_vec(v, (float*)p, 3, f->lo, f->hi); break;
+    case F_V2: read_vec(v, (float*)p, 2, f->lo, f->hi); break;
+    }
+}
+static void write_field(const Field* f, JsonWriter* w, const void* p) {
+    switch (f->type) {
+    case F_F: jw_num(w, f->name, *(const float*)p); break;
+    case F_I: jw_int(w, f->name, *(const int*)p); break;
+    case F_B: jw_bool(w, f->name, *(const bool*)p); break;
+    case F_S: jw_str(w, f->name, (const char*)p); break;
+    case F_V3: write_vec(w, f->name, (const float*)p, 3); break;
+    case F_V2: write_vec(w, f->name, (const float*)p, 2); break;
+    }
+}
+
+// ---- poses: the same fields as the group "pose", once for each avatar that is not open ---------------------------
+static void read_offsets(PoseSettings* p, const Json* of) {
+    for (int i = 0; i < json_len(of); i++) {
+        int b = of->items[i]->key ? human_bone_find(of->items[i]->key) : -1;
+        if (b >= 0) read_vec(of->items[i], &p->bone_offset[b].x, 3, -360, 360);
+    }
+}
+static void write_offsets(const PoseSettings* p, JsonWriter* w) {
+    jw_begin(w, "bone_offsets", '{');
+    for (int i = 0; i < HB_COUNT; i++) if (v3_len2(p->bone_offset[i]) > 0) write_vec(w, human_bone_names[i], &p->bone_offset[i].x, 3);
+    jw_end(w, '}');
+}
+static void default_pose(PoseSettings* p) { memset(p, 0, sizeof *p); pose_preset(p, 0); }
+void config_switch_avatar(Config* c, const char* avatar) {
+    if (!strcmp(c->avatar, avatar)) return;
+    AvatarPose was = {.pose = c->rig.pose}, now = {0};
+    str_copy(was.avatar, sizeof was.avatar, c->avatar);
+    default_pose(&now.pose);
+    int n = 0;
+    for (int i = 0; i < c->pose_count; i++) { // take out both, then put the old one in front
+        if (!strcmp(c->poses[i].avatar, avatar)) now = c->poses[i];
+        else if (strcmp(c->poses[i].avatar, was.avatar)) c->poses[n++] = c->poses[i];
+    }
+    n = mini(n, MAX_POSES - 1);
+    memmove(c->poses + 1, c->poses, sizeof c->poses[0] * (size_t)n);
+    c->poses[0] = was;
+    c->pose_count = n + 1;
+    c->rig.pose = now.pose;
+    str_copy(c->avatar, sizeof c->avatar, avatar);
+}
 
 static void read_pendulums(RigSettings* r, const Json* list) {
     r->pendulum_count = 0;
@@ -201,29 +257,33 @@ bool config_from_json(Config* c, const char* text, size_t len) {
     char err[128];
     Json* j = json_parse(text, len, err, sizeof err);
     if (!j) { log_line("settings: %s", err); return false; }
+    int version = json_int(j, "version", 1);
     for (int i = 0; i < ARRAY_LEN(fields); i++) {
         const Field* f = &fields[i];
         const Json* v = json_get(*f->group ? json_get(j, f->group) : j, f->name);
-        void* p = (char*)c + f->offset;
-        if (!v) continue;
-        switch (f->type) {
-        case F_F: *(float*)p = num_in(v, *(float*)p, f->lo, f->hi); break;
-        case F_I: *(int*)p = (int)num_in(v, (float)*(int*)p, f->lo, f->hi); break;
-        case F_B: *(bool*)p = json_num(v, *(bool*)p) != 0; break;
-        case F_S: if (v->type == JSON_STRING) str_copy((char*)p, (size_t)f->cap, v->str); break;
-        case F_V3: read_vec(v, (float*)p, 3, f->lo, f->hi); break;
-        case F_V2: read_vec(v, (float*)p, 2, f->lo, f->hi); break;
+        if (version < 2 && !strcmp(f->group, "pose")) { // the arms used to be one setting for all avatars, 72 by default
+            v = json_get(json_get(j, "motion"), f->name);
+            if (f->offset == OFF(rig.pose.arm_angle) && json_num(v, 72) == 72) continue;
         }
+        if (f->since <= version) read_field(f, v, (char*)c + f->offset);
+    }
+    const Json* poses = json_get(j, "poses");
+    if (poses) c->pose_count = 0;
+    for (int i = 0; i < mini(json_len(poses), MAX_POSES); i++) {
+        const Json* q = json_at(poses, i);
+        AvatarPose* a = &c->poses[c->pose_count++];
+        default_pose(&a->pose);
+        str_copy(a->avatar, sizeof a->avatar, json_str(q, "avatar", ""));
+        for (int k = 0; k < ARRAY_LEN(fields); k++)
+            if (!strcmp(fields[k].group, "pose")) read_field(&fields[k], json_get(q, fields[k].name), (char*)&a->pose + (fields[k].offset - OFF(rig.pose)));
+        read_offsets(&a->pose, json_get(q, "bone_offsets"));
     }
     const Json *cv = json_get(j, "curves"), *of = json_get(j, "bone_offsets"), *pd = json_get(j, "pendulums");
     for (int i = 0; i < json_len(cv); i++) {
         int s = cv->items[i]->key ? face_shape_find(cv->items[i]->key) : -1;
         if (s > 0) read_vec(cv->items[i], &c->rig.curve[s].in0, 4, -10, 10);
     }
-    for (int i = 0; i < json_len(of); i++) {
-        int b = of->items[i]->key ? human_bone_find(of->items[i]->key) : -1;
-        if (b >= 0) read_vec(of->items[i], &c->rig.bone_offset[b].x, 3, -360, 360);
-    }
+    read_offsets(&c->rig.pose, of);
     if (pd) read_pendulums(&c->rig, pd);
     json_free(j);
     return true;
@@ -231,19 +291,13 @@ bool config_from_json(Config* c, const char* text, size_t len) {
 char* config_to_json(const Config* c) {
     JsonWriter w = {0};
     jw_begin(&w, NULL, '{');
+    jw_int(&w, "version", VERSION);
     const char* group = "";
     for (int i = 0; i < ARRAY_LEN(fields); i++) {
         const Field* f = &fields[i];
         const void* p = (const char*)c + f->offset;
         if (strcmp(group, f->group)) { if (*group) jw_end(&w, '}'); jw_begin(&w, group = f->group, '{'); }
-        switch (f->type) {
-        case F_F: jw_num(&w, f->name, *(const float*)p); break;
-        case F_I: jw_int(&w, f->name, *(const int*)p); break;
-        case F_B: jw_bool(&w, f->name, *(const bool*)p); break;
-        case F_S: jw_str(&w, f->name, (const char*)p); break;
-        case F_V3: write_vec(&w, f->name, (const float*)p, 3); break;
-        case F_V2: write_vec(&w, f->name, (const float*)p, 2); break;
-        }
+        write_field(f, &w, p);
     }
     if (*group) jw_end(&w, '}');
     jw_begin(&w, "curves", '{');
@@ -252,9 +306,17 @@ char* config_to_json(const Config* c) {
         if (k->in0 != 0 || k->in1 != 1 || k->out0 != 0 || k->out1 != 1) write_vec(&w, face_shape_names[i], &k->in0, 4);
     }
     jw_end(&w, '}');
-    jw_begin(&w, "bone_offsets", '{');
-    for (int i = 0; i < HB_COUNT; i++) if (v3_len2(c->rig.bone_offset[i]) > 0) write_vec(&w, human_bone_names[i], &c->rig.bone_offset[i].x, 3);
-    jw_end(&w, '}');
+    write_offsets(&c->rig.pose, &w);
+    jw_begin(&w, "poses", '[');
+    for (int i = 0; i < c->pose_count; i++) {
+        jw_begin(&w, NULL, '{');
+        jw_str(&w, "avatar", c->poses[i].avatar);
+        for (int k = 0; k < ARRAY_LEN(fields); k++)
+            if (!strcmp(fields[k].group, "pose")) write_field(&fields[k], &w, (const char*)&c->poses[i].pose + (fields[k].offset - OFF(rig.pose)));
+        write_offsets(&c->poses[i].pose, &w);
+        jw_end(&w, '}');
+    }
+    jw_end(&w, ']');
     write_pendulums(&c->rig, &w);
     jw_end(&w, '}');
     return w.buf;

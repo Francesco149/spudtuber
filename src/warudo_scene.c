@@ -92,7 +92,10 @@ static void read_pendulum(Reader* r, const Json* in, PendDef* d) {
 
 // ---- assets -------------------------------------------------------------------------------------------
 static void read_tracker(Reader* r, const Json* in, RigSettings* g) {
-    g->mirror = pb(r, in, "MirroredTracking", false);
+    // Its MediaPipe tracker flips the picture before this setting sees it, so "not mirrored" there looks like a mirror.
+    // Which way round its other trackers come is unknown: those keep the setting of this app.
+    bool mediapipe = json_get(in, "GPUAcceleration") != NULL;
+    if (mediapipe) g->mirror = !pb(r, in, "MirroredTracking", false);
     g->head_move = pv(r, in, "HeadMovementIntensity", v3(2, 2, 2));
     g->head_move_limit = maxf(pv(r, in, "MaximalHeadTranslation", v3(0.5f, 0.5f, 0.5f)).x, 0);
     g->head_turn = pv(r, in, "HeadRotationIntensity", v3(1, 1, 1));
@@ -107,6 +110,7 @@ static void read_tracker(Reader* r, const Json* in, RigSettings* g) {
     g->spine_turn = type == 3 ? pf(r, in, "BodyRotationSpineRotationIntensity", 0.5f) : 0.5f;
     const Json* e = port(r, in, "EyeMovementIntensity");
     g->eye_move = (vec2){json_f(e, "x", 1), json_f(e, "y", 1)};
+    if (mediapipe) g->eye_move = (vec2){g->eye_move.x * g->eye_move.x, g->eye_move.y * g->eye_move.y}; // it applies this one twice
     g->eyes_together = pb(r, in, "AverageEyeRotations", true);
     g->blink_together = pb(r, in, "LinkedEyeBlinking", false);
     g->limit_squint = pb(r, in, "LimitEyeSquint", true);
@@ -140,7 +144,7 @@ static void read_graphs(Reader* r, const Json* graphs, RigSettings* g) { // the 
                 g->look_eyes = on ? clamp01(pf(r, in, "EyesWeight", 0.33f) * w) : 0;
             } else if (json_get(in, "SmoothTime")) {
                 float s = pf(r, in, "SmoothTime", 0.4f) / 10;
-                if (str_ifind(name, "ROTATION")) g->smooth_turn = s;
+                if (str_ifind(name, "ROTATION")) g->smooth_turn = g->smooth_eyes = s; // eyes are bones there too
                 else if (str_ifind(name, "POSITION")) g->smooth_move = s;
                 else if (str_ifind(name, "BLENDSHAPE")) g->smooth_shape = s;
             }
@@ -192,12 +196,12 @@ bool warudo_import_scene(const char* root, const char* scene, Config* cfg, Warud
         const char* data = strstr(s, "://data/");
         if (data) str_format(out->character, sizeof out->character, "%s/%s", root, data + 8);
         body = read_place(r, ch);
-        for (int i = 0; i < HB_COUNT; i++) g->bone_offset[i] = v3(0, 0, 0);
+        for (int i = 0; i < HB_COUNT; i++) g->pose.bone_offset[i] = v3(0, 0, 0);
         const Json* off = port(r, ch, "AdditionalBoneOffsets");
         for (int i = 0; i < json_len(off); i++) {
             const Json* e = sub(json_at(off, i));
             int b = pe(r, e, "Bone", -1);
-            if (b >= 0 && b < HB_COUNT) g->bone_offset[b] = v3_add(g->bone_offset[b], pv(r, e, "RotationOffset", v3(0, 0, 0)));
+            if (b >= 0 && b < HB_COUNT) g->pose.bone_offset[b] = v3_add(g->pose.bone_offset[b], pv(r, e, "RotationOffset", v3(0, 0, 0)));
         }
         g->scale = clampf(body.scale.y, 0.01f, 100);
         g->position = v3(0, 0, 0); // the avatar stays at the origin, the camera is moved to match

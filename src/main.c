@@ -34,7 +34,7 @@ static struct {
     char shot[1024]; int shot_frame, frame; double bench; double bench_start; char cli_avatar[1024], cli_scene[256], cli_camera[512], cli_config[1024]; bool temp_config; int w, h;
     double soak_at, b_track, b_cloth, b_render, b_total, b_worst; int b_n;
     RenderOutput* shot_out; char shot_path[1100];
-    WarudoScene pending_scene; bool have_pending;
+    WarudoScene pending_scene; bool have_pending; PoseSettings pending_pose; bool have_pose;
     float demo_yaw;
 } M;
 
@@ -65,7 +65,8 @@ void app_load_avatar(const char* path) {
     if (app.load == LOAD_RUNNING) return;
     resolve(M.load_path, sizeof M.load_path, path);
     str_copy(app.load_name, sizeof app.load_name, *path ? path_base(path) : "Spud");
-    if (app.cfg.avatar != path) str_copy(app.cfg.avatar, sizeof app.cfg.avatar, path);
+    if (app.cfg.avatar != path) config_switch_avatar(&app.cfg, path);
+    if (M.have_pose) { app.cfg.rig.pose = M.pending_pose; M.have_pose = false; } // a scene from Warudo has brought one
     M.load_done = false;
     M.loaded = NULL;
     app.load = LOAD_RUNNING;
@@ -283,6 +284,9 @@ bool app_import_warudo(const char* scene) {
     WarudoScene s;
     Config next = app.cfg;
     if (!warudo_import_scene(app.warudo.root, scene, &next, &s, err, sizeof err)) { app_notice(true, "Could not read the Warudo scene: %s", err); return false; }
+    M.pending_pose = next.rig.pose; // for the scene's avatar; the one that is open keeps its own
+    M.have_pose = true;
+    next.rig.pose = app.cfg.rig.pose;
     app.cfg = next;
     app.cfg.warudo_asked = true;
     app.offer_warudo = false;
@@ -328,7 +332,8 @@ static void init(void) {
     warudo_find(&app.warudo);
     app.offer_warudo = app.warudo.present && app.warudo.scene_count > 0 && !app.cfg.warudo_asked && (!M.temp_config || M.act_count);
     app.panel = !app.no_ui;
-    if (!*M.cli_scene || !app_import_warudo(M.cli_scene)) app_load_avatar(*M.cli_avatar ? M.cli_avatar : app.cfg.avatar);
+    if (*M.cli_avatar) str_copy(app.cfg.avatar, sizeof app.cfg.avatar, M.cli_avatar); // with the pose from the settings
+    if (!*M.cli_scene || !app_import_warudo(M.cli_scene)) app_load_avatar(app.cfg.avatar);
     M.started = M.last = M.fps_t = time_now();
 }
 static void bench_tick(double dt, double work_ms) {

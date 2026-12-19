@@ -176,6 +176,53 @@ static void nice_name(char* out, size_t cap, const char* file) {
     char* d = strrchr(out, '.');
     if (d && d != out) *d = 0;
 }
+static void pose_section(PoseSettings& p) {
+    note("How the avatar stands when nothing moves it. Each avatar keeps its own.");
+    float gap = ImGui::GetStyle().ItemInnerSpacing.x, w = (ImGui::GetContentRegionAvail().x - gap * (POSE_PRESETS - 1)) / POSE_PRESETS;
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(2, ImGui::GetStyle().FramePadding.y));
+    for (int i = 0; i < POSE_PRESETS; i++) {
+        if (i) ImGui::SameLine(0, gap);
+        if (ImGui::Button(pose_preset_names[i], ImVec2(w, 0))) { pose_preset(&p, i); touched(true); }
+        tip("A starting point: sets everything below");
+    }
+    ImGui::PopStyleVar();
+    PoseSettings d = {};
+    pose_preset(&d, 0);
+    slider("Arms down", &p.arm_angle, 0, 90, "%.0f deg", "0 is a T-pose", d.arm_angle);
+    check("Arms stop at the body", &p.arm_clear, "Measures this avatar's hips, skirt and shirt, and keeps the arms just outside of them");
+    if (p.arm_clear && app.rig && rig_arm_angle(app.rig) < p.arm_angle - 0.5f) {
+        char t[80];
+        str_format(t, sizeof t, "They stop at %.0f degrees on this avatar.", rig_arm_angle(app.rig));
+        note(t);
+    }
+    slider("Arms forward", &p.arm_forward, -40, 60, "%.0f deg", nullptr, d.arm_forward);
+    slider("Elbows", &p.elbow_bend, 0, 120, "%.0f deg", "How far they bend", d.elbow_bend);
+    slider("Elbows inwards", &p.elbow_in, -30, 90, "%.0f deg", "0 bends them to the front, 90 across the belly", d.elbow_in);
+    slider("Turn hands", &p.hand_turn, -90, 90, "%.0f deg", "Palms to the front, to the body, or to the back", d.hand_turn);
+    slider("Lift hands", &p.hand_lift, -40, 80, "%.0f deg", "Bends the wrists away from the body", d.hand_lift);
+    percent("Curl fingers", &p.fingers, 3, nullptr, d.fingers);
+    slider("Shoulders", &p.shoulders, -20, 20, "%.0f deg", "Down or up", d.shoulders);
+    percent("Uneven", &p.uneven, 1, "Left and right differ a little, so it looks less like a doll", d.uneven);
+    if (ImGui::TreeNode("Legs and back")) {
+        slider("Lean on one leg", &p.weight, -1, 1, "%.2f", "Left or right; the hips and shoulders tip with it", d.weight);
+        slider("Legs apart", &p.stance, -5, 30, "%.0f deg", nullptr, d.stance);
+        slider("Toes out", &p.toes, -40, 50, "%.0f deg", "Less than 0 points them inwards", d.toes);
+        slider("Back", &p.back, -20, 20, "%.0f deg", "Bent backwards or forwards", d.back);
+        ImGui::TreePop();
+    }
+    if (ImGui::TreeNode("Any other bone")) {
+        static int bone = HB_L_UPPER_ARM;
+        choice("Bone", &bone, human_bone_names, HB_COUNT);
+        vec3& o = p.bone_offset[bone];
+        slider("Around X", &o.x, -90, 90, "%.0f deg", "Added to everything else. Right click sets a slider back.", 0);
+        slider("Around Y", &o.y, -90, 90, "%.0f deg", nullptr, 0);
+        slider("Around Z", &o.z, -90, 90, "%.0f deg", nullptr, 0);
+        bool any = false;
+        for (int i = 0; i < HB_COUNT; i++) any |= v3_len2(p.bone_offset[i]) > 0;
+        if (any && ImGui::Button("Set all bones back")) { memset(p.bone_offset, 0, sizeof p.bone_offset); touched(true); }
+        ImGui::TreePop();
+    }
+}
 static void tab_avatar() {
     Config& c = app.cfg;
     char cur[256];
@@ -233,6 +280,7 @@ static void tab_avatar() {
             ImGui::PopID();
         }
     }
+    if (app.rig && section("Pose")) pose_section(c.rig.pose);
     if (app.avatar && app.avatar->expression_count && section("Expressions", true)) {
         int key = 1;
         float avail = ImGui::GetContentRegionAvail().x, x = 0;
@@ -300,8 +348,8 @@ static void tab_face() {
         meter(app.track.shape[FS_BLINK_R], ACCENT);
         check("Blink with both eyes", &r.blink_together, "Off lets you wink");
         slider("Expression", &r.shape_gain, 0.2f, 3, "x %.2f", "How strongly brows, cheeks and mouth follow yours", 1.2f);
-        slider("Eye movement", &r.eye_move.x, 0, 2, "x %.2f", nullptr, 1);
-        r.eye_move.y = r.eye_move.x;
+        if (slider("Eye movement", &r.eye_move.x, 0, 2.5f, "x %.2f", "How far the eyes go when yours look around", 1)) r.eye_move.y = r.eye_move.x;
+        slider("Eye smoothing", &r.smooth_eyes, 0, 0.3f, "%.2f s", "More is calmer but later. Small trembling is always held back; quick glances go through.", 0.06f);
     }
     if (section("Tracking speed")) {
         int fps = c.track_fps;
@@ -326,14 +374,12 @@ static void tab_motion() {
     percent("Face the camera", &r.look_head, 1, "Keeps the head turned towards the view, also when you look at it from the side", 0.5f);
     percent("Look at the camera", &r.look_eyes, 1, "The same for the eyes", 0.3f);
     ImGui::SeparatorText("Body");
-    percent("Lean along", &r.body_move, 1, "The body leans and shifts its weight with your head; the feet stay put", 0.5f);
+    percent("Move along", &r.body_move, 1, "The body moves and leans with your head", 0.5f);
     percent("Turn along", &r.body_turn, 1, "Chest and waist follow the head", 0.5f);
-    percent("Slide along", &r.slide, 2, "The whole avatar moves with you", 0.25f);
+    percent("Slide along", &r.slide, 2, "The whole avatar moves with you, without leaning", 0.25f);
+    check("Feet stay on the ground", &r.plant_feet, "Off: the avatar floats along and its legs trail behind. On: it bends and leans over feet that stand still.");
     percent("Breathing and sway", &r.idle, 2, nullptr, 0.6f);
-    ImGui::SeparatorText("Arms");
-    slider("Down", &r.arm_angle, 0, 88, "%.0f deg", "0 is a T-pose", 72);
-    slider("Forward", &r.arm_forward, -30, 60, "%.0f deg", nullptr, 4);
-    slider("Elbows", &r.elbow_bend, 0, 100, "%.0f deg", nullptr, 12);
+    note("How arms and legs rest: Avatar page, Pose.");
     if (section("Smoothing")) {
         slider("Turning##s", &r.smooth_turn, 0, 0.5f, "%.2f s", nullptr, 0.06f);
         slider("Moving##s", &r.smooth_move, 0, 0.5f, "%.2f s", nullptr, 0.07f);

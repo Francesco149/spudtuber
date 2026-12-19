@@ -55,6 +55,24 @@ typedef struct ShapeCurve { float in0, in1, out0, out1; } ShapeCurve;
 
 typedef enum MouthSource { MOUTH_CAMERA, MOUTH_MIC, MOUTH_BOTH } MouthSource;
 
+typedef struct PoseSettings { // how the avatar stands when nothing moves it; config.h keeps one for each avatar
+    float arm_angle, arm_forward, elbow_bend; // degrees; an arm_angle of 0 is the T-pose
+    bool arm_clear;          // stop the arms where this avatar's body begins
+    float elbow_in;          // which way the elbows bend: 0 forward, 90 across the belly
+    float hand_turn;         // + turns the palms to the back
+    float hand_lift;         // + bends the hands away from the body
+    float fingers;           // how curled, 1 = relaxed
+    float shoulders;         // + up
+    float uneven;            // 0..1: left and right differ a little, as on living things
+    float stance, toes;      // legs apart, toes out, degrees
+    float weight;            // -1..1: standing on the left or the right leg
+    float back;              // + bends forward
+    vec3 bone_offset[HB_COUNT]; // degrees, always added
+} PoseSettings;
+enum { POSE_PRESETS = 5 };
+extern const char* const pose_preset_names[POSE_PRESETS];
+void pose_preset(PoseSettings* p, int preset); // 0 is the default; leaves bone_offset alone
+
 typedef struct RigSettings {
     bool mirror;             // behave like a mirror: your left moves the avatar's right
     vec3 head_turn;          // gains on pitch, yaw, roll
@@ -63,19 +81,19 @@ typedef struct RigSettings {
     float head_move_limit;   // metres
     float body_move;         // 0..1: how much of the head's movement the body leans and steps into
     float slide;             // 0..1: how much of it moves the whole avatar
+    bool plant_feet;         // off: the avatar floats along and its legs trail behind
     float body_turn;         // 0..1: the body turns with the head
     float neck_comp, chest_turn, spine_turn; vec3 body_turn_axes;
-    vec2 eye_move;           // gains on x, y
+    vec2 eye_move;           // gains on x, y; 1 = a full glance uses the avatar's whole eye range
     bool eyes_together, blink_together, limit_squint;
     float blink_gain, shape_gain;
     bool clamp_shapes;
     ShapeCurve curve[FS_COUNT];
     float look_head, look_eyes; // 0..1: face the camera
-    float smooth_turn, smooth_move, smooth_shape; // seconds
-    float arm_angle, arm_forward, elbow_bend;     // resting arms, degrees
+    float smooth_turn, smooth_move, smooth_shape, smooth_eyes; // seconds
+    PoseSettings pose;
     float idle;              // 0..1 breathing and sway
     bool auto_blink;         // while no face is tracked
-    vec3 bone_offset[HB_COUNT]; // degrees, always added
     float pendulum_amount; int pendulum_count; PendDef pendulums[MAX_PENDULUMS];
     int mouth_source; float mic_gain;
     vec3 position; float turn, scale; // where the avatar stands
@@ -98,6 +116,7 @@ vec3 rig_focus(const Rig* r);                  // where a camera should look by 
 float rig_presence(const Rig* r);              // 0..1 tracked weight
 const float* rig_shapes(const Rig* r);         // the values after curves and smoothing
 vec3 rig_head_euler(const Rig* r);             // tracked head after calibration and gains, degrees
+float rig_arm_angle(const Rig* r);             // where the arms hang now: pose.arm_angle, or less when the body is in the way
 
 #ifdef __cplusplus
 }

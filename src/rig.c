@@ -62,6 +62,7 @@ void rig_settings_default(RigSettings* s) {
     s->head_move_limit = 0.5f;
     s->body_move = 0.5f;
     s->slide = 0.25f;
+    s->plant_feet = false;
     s->body_turn = 0.5f;
     s->neck_comp = 0.5f; s->chest_turn = 0.25f; s->spine_turn = 0.4f;
     s->eye_move = (vec2){1, 1};
@@ -72,14 +73,29 @@ void rig_settings_default(RigSettings* s) {
     s->curve[FS_BLINK_L] = s->curve[FS_BLINK_R] = (ShapeCurve){0.2f, 0.65f, 0, 1}; // half-open eyes rest at 0.1 to 0.2
     s->look_head = 0.5f;
     s->look_eyes = 0.3f;
-    s->smooth_turn = 0.06f; s->smooth_move = 0.07f; s->smooth_shape = 0.02f;
-    s->arm_angle = 72; s->arm_forward = 4; s->elbow_bend = 12;
+    s->smooth_turn = 0.06f; s->smooth_move = 0.07f; s->smooth_shape = 0.02f; s->smooth_eyes = 0.06f;
+    pose_preset(&s->pose, 0);
     s->idle = 0.6f;
     s->pendulum_amount = 0.5f;
     s->mouth_source = MOUTH_BOTH;
     s->mic_gain = 1;
     s->scale = 1;
     rig_default_pendulums(s);
+}
+const char* const pose_preset_names[POSE_PRESETS] = {"Relaxed", "Straight", "Casual", "Shy", "Cute"};
+void pose_preset(PoseSettings* p, int preset) {
+    static const PoseSettings all[POSE_PRESETS] = {
+        {.arm_angle = 80, .arm_forward = 3, .elbow_bend = 14, .elbow_in = 25, .hand_turn = 12, .hand_lift = 0, .fingers = 1, .shoulders = -2, .uneven = 0.35f, .stance = 2, .toes = 6, .weight = 0.2f},
+        {.arm_angle = 86, .arm_forward = 0, .elbow_bend = 4, .elbow_in = 20, .hand_turn = 0, .hand_lift = 0, .fingers = 0.6f, .shoulders = -1, .uneven = 0, .stance = 0, .toes = 4},
+        {.arm_angle = 76, .arm_forward = -4, .elbow_bend = 30, .elbow_in = 12, .hand_turn = 20, .hand_lift = 0, .fingers = 1.4f, .shoulders = -3, .uneven = 1, .stance = 5, .toes = 14, .weight = 0.8f, .back = 2},
+        {.arm_angle = 78, .arm_forward = 16, .elbow_bend = 52, .elbow_in = 66, .hand_turn = 10, .hand_lift = 0, .fingers = 1.1f, .shoulders = 3, .uneven = 0.2f, .stance = -1, .toes = -10, .weight = 0.15f, .back = 4},
+        {.arm_angle = 64, .arm_forward = -2, .elbow_bend = 8, .elbow_in = 10, .hand_turn = 0, .hand_lift = 55, .fingers = 0.3f, .shoulders = 2, .uneven = 0, .stance = 0, .toes = -14, .weight = 0, .back = -3}};
+    if (preset < 0 || preset >= POSE_PRESETS) return;
+    vec3 keep[HB_COUNT];
+    memcpy(keep, p->bone_offset, sizeof keep);
+    *p = all[preset];
+    p->arm_clear = true;
+    memcpy(p->bone_offset, keep, sizeof keep);
 }
 static PendDef* new_pend(RigSettings* s, const char* name, int arms, float smoothing) {
     PendDef* d = &s->pendulums[s->pendulum_count++];
@@ -141,12 +157,18 @@ typedef struct Target { int mesh, morph; float weight; } Target;
 typedef struct TargetList { Target* t; int n; } TargetList;
 typedef enum Simple { SX_A, SX_I, SX_U, SX_E, SX_O, SX_BLINK, SX_BLINK_L, SX_BLINK_R, SX_UP, SX_DOWN, SX_LEFT, SX_RIGHT, SX_SMILE, SX_COUNT } Simple;
 
+enum { FLANK_Y = 64, FLANK_Z = 32 };
+#define EYE_UP 10.0f    // degrees the eyes turn at most, unless the avatar says less
+#define EYE_SIDE 12.0f
+
 struct Rig {
     const Avatar* a;
     mat4* rest; quat* rest_r;           // model space
     quat parent_r[HB_COUNT];            // rest rotation of each human bone's parent
     quat arm_base[HB_COUNT];
-    float arm_key[3];
+    PoseSettings arm_key; float arm_angle;
+    float (*flank)[FLANK_Y][FLANK_Z];   // [side] how far the body reaches sideways at each height and depth, rest pose
+    float flank_y, flank_z, flank_cell, arm_radius[2];
     TargetList shape[FS_COUNT], simple[SX_COUNT], pend_shape[MAX_PENDULUMS][PD_SHAPES];
     char pend_name[MAX_PENDULUMS][PD_SHAPES][64];
     int matched;
@@ -154,10 +176,12 @@ struct Rig {
     float* expr; float* expr_target;
     // tracking state
     bool calibrated, want_calibrate;
-    int cal_frames; float cal_time; vec3 cal_pos, sum_pos; quat cal_rot, sum_rot;
+    int cal_frames; float cal_time; vec3 cal_pos, sum_pos; quat cal_rot, sum_rot; vec2 cal_gaze[2], sum_gaze[2];
     float presence, presence_vel;
     vec3 pos, pos_vel; quat rot; float cur[FS_COUNT], cur_vel[FS_COUNT];
     vec2 look_h, look_h_vel, look_e, look_e_vel;
+    vec2 eye[2], eye_vel[2];            // the tracked gaze, steadied
+    vec3 trail, trail_vel;              // where the loose legs are, on their way after the body
     Pendulum pend[MAX_PENDULUMS];
     vec3 head_euler;
     double clock; float blink_at, blink_t; uint32_t rnd; vec2 gaze, gaze_to; float gaze_at;
@@ -212,6 +236,8 @@ static void find_targets(Rig* r) {
 static bool has_bone(const Rig* r, int b) { return r->a->human[b] >= 0; }
 static vec3 rest_pos(const Rig* r, int b) { const float* m = r->rest[r->a->human[b]].m; return v3(m[12], m[13], m[14]); }
 
+static void measure_body(Rig* r);
+
 Rig* rig_create(const Avatar* a) {
     Rig* r = XNEW(Rig);
     r->a = a;
@@ -232,7 +258,7 @@ Rig* rig_create(const Avatar* a) {
     r->rot = r->cal_rot = q_id();
     r->rnd = 12345;
     r->blink_at = 2;
-    r->arm_key[0] = -1e9f;
+    r->arm_key.arm_angle = -1e9f;
     if (has_bone(r, HB_HEAD)) {
         r->head_h = rest_pos(r, HB_HEAD).y;
         for (int i = 0; i < 2; i++) if (has_bone(r, HB_L_FOOT + i)) r->foot[i] = rest_pos(r, HB_L_FOOT + i);
@@ -244,6 +270,7 @@ Rig* rig_create(const Avatar* a) {
     r->head_h = maxf(r->head_h, 0.05f);
     r->size = r->head_h / 1.4f; // small avatars take small steps
     find_targets(r);
+    measure_body(r);
     return r;
 }
 void rig_free(Rig* r) {
@@ -252,10 +279,10 @@ void rig_free(Rig* r) {
     for (int i = 0; i < SX_COUNT; i++) free(r->simple[i].t);
     for (int i = 0; i < MAX_PENDULUMS; i++) for (int k = 0; k < PD_SHAPES; k++) free(r->pend_shape[i][k].t);
     for (int i = 0; i < r->a->mesh_count; i++) free(r->mix[i]);
-    free(r->mix); free(r->rest); free(r->rest_r); free(r->expr); free(r->expr_target);
+    free(r->mix); free(r->rest); free(r->rest_r); free(r->expr); free(r->expr_target); free(r->flank);
     free(r);
 }
-void rig_calibrate(Rig* r) { r->want_calibrate = true; r->cal_frames = 0; r->cal_time = 0; r->sum_pos = v3(0, 0, 0); r->sum_rot = q_make(0, 0, 0, 0); }
+void rig_calibrate(Rig* r) { r->want_calibrate = true; r->cal_frames = 0; r->cal_time = 0; r->sum_pos = v3(0, 0, 0); r->sum_rot = q_make(0, 0, 0, 0); memset(r->sum_gaze, 0, sizeof r->sum_gaze); }
 bool rig_is_calibrated(const Rig* r) { return r->calibrated; }
 void rig_set_expression(Rig* r, int e, float target) { if (e >= 0 && e < r->a->expression_count) r->expr_target[e] = target; }
 float rig_expression(const Rig* r, int e) { return e >= 0 && e < r->a->expression_count ? r->expr_target[e] : 0; }
@@ -265,6 +292,7 @@ float rig_head_height(const Rig* r) { return r->head_h; }
 float rig_presence(const Rig* r) { return r->presence; }
 const float* rig_shapes(const Rig* r) { return r->cur; }
 vec3 rig_head_euler(const Rig* r) { return r->head_euler; }
+float rig_arm_angle(const Rig* r) { return r->arm_angle; }
 vec3 rig_focus(const Rig* r) { return has_bone(r, HB_HEAD) ? rest_pos(r, HB_HEAD) : v3(0, r->head_h, 0); }
 
 static vec3 mirror_euler(vec3 e) { return v3(e.x, -e.y, -e.z); }
@@ -287,42 +315,156 @@ static void set_bone(const Rig* r, Pose* p, int b, quat norm) { // a rotation in
     quat pr = r->parent_r[b];
     p->r[n] = q_norm(q_mul(q_mul(q_conj(pr), q_mul(norm, pr)), r->a->nodes[n].r));
 }
-static void update_arms(Rig* r, const RigSettings* s) { // arms hanging down, worked out from the avatar's own T- or A-pose
-    float key[3] = {s->arm_angle, s->arm_forward, s->elbow_bend};
-    if (!memcmp(key, r->arm_key, sizeof key)) return;
-    memcpy(r->arm_key, key, sizeof key);
-    for (int b = 0; b < HB_COUNT; b++) r->arm_base[b] = q_id();
-    for (int side = 0; side < 2; side++) {
-        int up = HB_L_UPPER_ARM + side, lo = HB_L_LOWER_ARM + side, hand = HB_L_HAND + side;
-        if (!has_bone(r, up) || !has_bone(r, lo)) continue;
-        float sx = side ? 1.0f : -1.0f; // the avatar's right is +x
-        vec3 d0 = v3_sub(rest_pos(r, lo), rest_pos(r, up));
-        float a = s->arm_angle * DEG2RAD, f = s->arm_forward * DEG2RAD;
-        vec3 want = v3(sx * cosf(a), -sinf(a) * cosf(f), sinf(a) * sinf(f));
-        quat q = q_from_to(d0, want);
-        r->arm_base[up] = q;
-        if (has_bone(r, hand)) { // the forearm bends forward and a little inwards from wherever the upper arm now points
-            vec3 d1 = v3_norm(q_rot(q, v3_sub(rest_pos(r, hand), rest_pos(r, lo))));
-            float e = s->elbow_bend * DEG2RAD;
-            vec3 to = v3_norm(v3_add(v3_mul(want, cosf(e)), v3_mul(v3(-sx * 0.35f, 0, 0.94f), sinf(e))));
-            quat w = q_from_to(d1, to);
-            r->arm_base[lo] = q_norm(q_mul(q_conj(q), q_mul(w, q)));
+// Where one arm's bones turn to when it hangs at `down` degrees, worked out from the avatar's own T- or A-pose.
+static void hang_arm(const Rig* r, const PoseSettings* s, int side, float down, quat q[3]) {
+    int up = HB_L_UPPER_ARM + side, lo = HB_L_LOWER_ARM + side, hand = HB_L_HAND + side;
+    float sx = side ? 1.0f : -1.0f, odd = s->uneven * (side ? 1.0f : -0.5f); // the avatar's right is +x
+    float a = down * DEG2RAD, f = (s->arm_forward + 5 * odd) * DEG2RAD, e = maxf(s->elbow_bend + 9 * odd, 0) * DEG2RAD, in = s->elbow_in * DEG2RAD, l = s->hand_lift * DEG2RAD, turn = s->hand_turn * DEG2RAD * sx;
+    vec3 d0 = v3_sub(rest_pos(r, lo), rest_pos(r, up)), want = v3(sx * cosf(a), -sinf(a) * cosf(f), sinf(a) * sinf(f));
+    quat w0 = q_mul(q_axis_angle(want, turn * 0.3f), q_from_to(d0, want)), w1 = w0, w2 = w0; // a third of the turn comes from the shoulder, as it does on people
+    if (has_bone(r, hand)) { // the forearm bends from wherever the upper arm now points
+        vec3 to = v3_norm(v3_add(v3_mul(want, cosf(e)), v3_mul(v3(-sx * sinf(in), 0, cosf(in)), sinf(e)))), d1 = q_rot(w0, v3_sub(rest_pos(r, hand), rest_pos(r, lo)));
+        w1 = q_norm(q_mul(q_axis_angle(to, turn * 0.7f), q_mul(q_from_to(d1, to), w0)));
+        vec3 out = v3(sx, 0, 0);
+        out = v3_norm(v3_sub(out, v3_mul(to, v3_dot(out, to))));
+        w2 = q_norm(q_mul(q_from_to(to, v3_add(v3_mul(to, cosf(l)), v3_mul(out, sinf(l)))), w1));
+    }
+    q[0] = w0;
+    q[1] = q_mul(q_conj(w0), w1);
+    q[2] = q_mul(q_conj(w1), w2);
+}
+// ---- the body's sides, so that hanging arms can stop where the body begins: shirts, hips and skirts all differ
+static int body_part(const Rig* r, int node) { // 1 = a part arms should stay out of
+    const Avatar* a = r->a;
+    for (int n = node, first = 1; n >= 0; n = a->nodes[n].parent, first = 0)
+        for (int b = 0; b < HB_COUNT; b++) {
+            if (a->human[b] != n) continue;
+            if (b == HB_HIPS || b == HB_L_UPPER_LEG || b == HB_R_UPPER_LEG) return 1; // skirts and coats hang from here
+            return first && (b == HB_SPINE || b == HB_CHEST || b == HB_UPPER_CHEST || b == HB_L_LOWER_LEG || b == HB_R_LOWER_LEG); // not wings, backpacks and hair
         }
+    return 0;
+}
+static void flank_mark(Rig* r, vec3 p) {
+    int side = p.x > 0, y = (int)floorf(p.y / r->flank_cell), z = (int)floorf((p.z - r->flank_z) / r->flank_cell);
+    if (y >= 0 && y < FLANK_Y && z >= 0 && z < FLANK_Z) r->flank[side][y][z] = maxf(r->flank[side][y][z], fabsf(p.x));
+}
+static void measure_body(Rig* r) {
+    const Avatar* a = r->a;
+    for (int b = HB_L_UPPER_ARM; b <= HB_R_HAND; b++) if (!has_bone(r, b)) return;
+    float top = rest_pos(r, HB_L_UPPER_ARM).y;
+    if (!(top > 0.02f && top < 100)) return;
+    r->flank = (float (*)[FLANK_Y][FLANK_Z])xcalloc(2, sizeof *r->flank);
+    r->flank_cell = top / FLANK_Y;
+    r->flank_z = rest_pos(r, HB_L_UPPER_ARM).z - r->flank_cell * FLANK_Z * 0.5f;
+    uint8_t* part = XNEW_N(uint8_t, a->node_count); // 1 body, 2 and 3 the forearms
+    for (int i = 0; i < a->node_count; i++) part[i] = (uint8_t)body_part(r, i);
+    for (int side = 0; side < 2; side++) part[a->human[HB_L_LOWER_ARM + side]] = (uint8_t)(2 + side);
+    float sum[2] = {0, 0}, len[2];
+    int count[2] = {0, 0};
+    vec3 at[2], axis[2];
+    for (int side = 0; side < 2; side++) {
+        at[side] = rest_pos(r, HB_L_LOWER_ARM + side);
+        axis[side] = v3_sub(rest_pos(r, HB_L_HAND + side), at[side]);
+        len[side] = v3_len(axis[side]);
+        axis[side] = v3_norm(axis[side]);
+    }
+    for (int i = 0; i < a->mesh_count; i++) {
+        const AvMesh* m = &a->meshes[i];
+        if (!m->visible) continue;
+        vec3* pos = XNEW_N(vec3, m->vertex_count);
+        uint8_t* own = XNEW_N(uint8_t, m->vertex_count);
+        for (int v = 0; v < m->vertex_count; v++) {
+            const AvVertex* q = &m->vertices[v];
+            int best = 0;
+            if (!m->joint_count) pos[v] = m4_point(&r->rest[m->node], q->pos);
+            for (int k = 0; k < 4 && m->joint_count; k++) {
+                if (q->weight[k] <= 0) continue;
+                pos[v] = v3_madd(pos[v], m4_point(&r->rest[m->joints[q->joint[k]]], m4_point(&m->inv_bind[q->joint[k]], q->pos)), q->weight[k]);
+                if (q->weight[k] > q->weight[best]) best = k;
+            }
+            own[v] = part[m->joint_count ? m->joints[q->joint[best]] : m->node];
+            if (!(v3_len2(pos[v]) < 1e6f)) own[v] = 0;
+            if (own[v] >= 2) {
+                int side = own[v] - 2;
+                vec3 d = v3_sub(pos[v], at[side]);
+                float along = v3_dot(d, axis[side]);
+                if (along > 0 && along < len[side]) { sum[side] += v3_len(v3_madd(d, axis[side], -along)); count[side]++; }
+            }
+        }
+        for (int t = 0; t + 2 < m->index_count; t += 3)
+            for (int k = 0; k < 3; k++) { // along the edges too: one triangle can span many cells
+                uint32_t i0 = m->indices[t + k], i1 = m->indices[t + (k + 1) % 3];
+                if (own[i0] != 1 || own[i1] != 1) continue;
+                int n = mini((int)(v3_len(v3_sub(pos[i1], pos[i0])) / r->flank_cell) + 1, 24);
+                for (int q = 0; q < n; q++) flank_mark(r, v3_lerp(pos[i0], pos[i1], (float)q / (float)n));
+            }
+        free(pos);
+        free(own);
+    }
+    for (int side = 0; side < 2; side++) r->arm_radius[side] = clampf(count[side] ? sum[side] / (float)count[side] : 0, len[side] * 0.06f, len[side] * 0.25f);
+    free(part);
+}
+static bool flank_hit(const Rig* r, int side, vec3 p, float radius) {
+    float c = r->flank_cell, x = side ? p.x : -p.x;
+    int y0 = maxi((int)floorf((p.y - radius) / c), 0), y1 = mini((int)floorf((p.y + radius) / c), FLANK_Y - 1);
+    int z0 = maxi((int)floorf((p.z - radius - r->flank_z) / c), 0), z1 = mini((int)floorf((p.z + radius - r->flank_z) / c), FLANK_Z - 1);
+    for (int y = y0; y <= y1; y++)
+        for (int z = z0; z <= z1; z++) {
+            float dy = ((float)y + 0.5f) * c - p.y, dz = ((float)z + 0.5f) * c + r->flank_z - p.z, h = radius * radius - dy * dy - dz * dz;
+            if (h > 0 && r->flank[side][y][z] > x - sqrtf(h)) return true;
+        }
+    return false;
+}
+static bool arm_hits(const Rig* r, const PoseSettings* s, int side, float down) {
+    quat q[3], w;
+    hang_arm(r, s, side, down, q);
+    vec3 at = rest_pos(r, HB_L_UPPER_ARM + side), hand = rest_pos(r, HB_L_HAND + side), elbow = rest_pos(r, HB_L_LOWER_ARM + side);
+    vec3 seg[3] = {v3_sub(elbow, at), v3_sub(hand, elbow), v3_mul(v3_sub(hand, elbow), 0.45f)}; // the hand: about half a forearm
+    float R = r->arm_radius[side];
+    w = q_id();
+    for (int k = 0; k < 3; k++) {
+        w = q_mul(w, q_mul(q[k], q_euler(s->bone_offset[(k == 0 ? HB_L_UPPER_ARM : k == 1 ? HB_L_LOWER_ARM : HB_L_HAND) + side])));
+        vec3 d = q_rot(w, seg[k]);
+        for (int i = k ? 1 : 8; i <= 8; i++) if (flank_hit(r, side, v3_madd(at, d, (float)i / 8), R * (k ? 0.75f : 0.5f))) return true; // the upper arm may press on the sleeve: from the elbow on
+        at = v3_add(at, d);
+    }
+    return false;
+}
+static void update_arms(Rig* r, const PoseSettings* s) {
+    if (!memcmp(s, &r->arm_key, sizeof *s)) return;
+    memcpy(&r->arm_key, s, sizeof *s); // with its padding, or the comparison above never holds
+    for (int b = 0; b < HB_COUNT; b++) r->arm_base[b] = q_id();
+    if (!has_bone(r, HB_L_UPPER_ARM) || !has_bone(r, HB_R_UPPER_ARM) || !has_bone(r, HB_L_LOWER_ARM) || !has_bone(r, HB_R_LOWER_ARM)) return;
+    float down = s->arm_angle;
+    if (s->arm_clear && r->flank) {
+        while (down > 40 && (arm_hits(r, s, 0, down) || arm_hits(r, s, 1, down))) down -= 1;
+        if (down <= 40) down = minf(s->arm_angle, 72); // nothing sensible fits: a ball gown, or a part that is not a body
+    }
+    r->arm_angle = down;
+    for (int side = 0; side < 2; side++) {
+        float sx = side ? 1.0f : -1.0f;
+        quat q[3];
+        hang_arm(r, s, side, down, q);
+        r->arm_base[HB_L_UPPER_ARM + side] = q[0];
+        r->arm_base[HB_L_LOWER_ARM + side] = q[1];
+        r->arm_base[HB_L_HAND + side] = q[2];
+        r->arm_base[HB_L_SHOULDER + side] = q_euler(v3(0, 0, sx * s->shoulders));
         static const float curl[3] = {16, 22, 14};
-        for (int k = 0; k < 12; k++) r->arm_base[(side ? HB_R_INDEX1 : HB_L_INDEX1) + k] = q_euler(v3(0, 0, -sx * curl[k % 3] * (0.8f + 0.13f * (float)(k / 3))));
-        for (int k = 0; k < 3; k++) r->arm_base[(side ? HB_R_THUMB1 : HB_L_THUMB1) + k] = q_euler(v3(0, -sx * (k ? 8.0f : 12.0f), -sx * 4));
+        float c = s->fingers * (1 + 0.25f * s->uneven * sx);
+        for (int k = 0; k < 12; k++) r->arm_base[(side ? HB_R_INDEX1 : HB_L_INDEX1) + k] = q_euler(v3(0, 0, -sx * curl[k % 3] * (0.8f + 0.13f * (float)(k / 3)) * c));
+        for (int k = 0; k < 3; k++) r->arm_base[(side ? HB_R_THUMB1 : HB_L_THUMB1) + k] = q_euler(v3(0, -sx * (k ? 8.0f : 12.0f) * minf(c, 1.6f), -sx * 4));
     }
 }
-static void solve_leg(const Rig* r, Pose* p, int side, vec3 target) { // two-bone reach: keeps the foot where it stood
+static void solve_leg(const Rig* r, Pose* p, int side, vec3 target, quat foot) { // two-bone reach: puts the foot there, level as it stood
     int up = r->a->human[HB_L_UPPER_LEG + side], lo = r->a->human[HB_L_LOWER_LEG + side], ft = r->a->human[HB_L_FOOT + side];
     if (up < 0 || lo < 0 || ft < 0) return;
-    quat foot_r = p->world_r[ft];
+    quat foot_r = q_mul(p->root_r, q_mul(foot, r->rest_r[ft]));
     vec3 a = m4_point(&p->world[up], v3(0, 0, 0)), b = m4_point(&p->world[lo], v3(0, 0, 0)), c = m4_point(&p->world[ft], v3(0, 0, 0));
     float l1 = v3_len(v3_sub(b, a)), l2 = v3_len(v3_sub(c, b));
     vec3 at = v3_sub(target, a);
     float d = clampf(v3_len(at), fabsf(l1 - l2) + 1e-4f, (l1 + l2) * 0.9995f);
     if (l1 < 1e-5f || l2 < 1e-5f) return;
-    vec3 dir = v3_norm(at), fwd = q_rot(p->root_r, v3(0, 0, 1)), pole = v3_sub(b, v3_lerp(a, c, 0.5f));
+    vec3 dir = v3_norm(at), fwd = q_rot(q_mul(p->root_r, q_slerp(q_id(), foot, 0.6f)), v3(0, 0, 1)), pole = v3_sub(b, v3_lerp(a, c, 0.5f));
     pole = v3_add(v3_mul(fwd, l1 * 0.05f), pole); // knees go forward when the rest leg is straight
     pole = v3_norm(v3_sub(pole, v3_mul(dir, v3_dot(pole, dir))));
     float x = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = sqrtf(maxf(l1 * l1 - x * x, 0));
@@ -344,6 +486,17 @@ static void solve_leg(const Rig* r, Pose* p, int side, vec3 target) { // two-bon
     pose_update_subtree(p, ft);
 }
 
+// Gaze is counted in units: 1 is as far as the eyes of this avatar go. +x down, +y towards the right of whoever looks.
+static vec2 gaze_of(const float* c, int right) {
+    return right ? (vec2){c[FS_LOOK_DOWN_R] - c[FS_LOOK_UP_R], c[FS_LOOK_OUT_R] - c[FS_LOOK_IN_R]} : (vec2){c[FS_LOOK_DOWN_L] - c[FS_LOOK_UP_L], c[FS_LOOK_IN_L] - c[FS_LOOK_OUT_L]};
+}
+static float eye_stop(float v, float end) { // eases into the end of the eye's travel instead of running past it
+    float a = fabsf(v) / end;
+    return a < 0.6f ? v : copysignf((0.6f + 0.4f * tanhf((a - 0.6f) / 0.4f)) * end, v);
+}
+// A follower that is slow for small errors, which are mostly noise, and quick for large ones, which never are.
+static float calm(float quiet, float err, float noise, float sure) { return lerpf(quiet, 1, clamp01((fabsf(err) - noise) / (sure - noise))); }
+
 void rig_update(Rig* r, const TrackFrame* t, const RigSettings* s, vec3 camera, float dt, Pose* p) {
     const Avatar* a = r->a;
     dt = clampf(dt, 0.0005f, 0.1f);
@@ -358,12 +511,14 @@ void rig_update(Rig* r, const TrackFrame* t, const RigSettings* s, vec3 camera, 
             if (q_dot(q, r->sum_rot) < 0) q = q_make(-q.x, -q.y, -q.z, -q.w);
             r->sum_rot = q_make(r->sum_rot.x + q.x, r->sum_rot.y + q.y, r->sum_rot.z + q.z, r->sum_rot.w + q.w);
             r->sum_pos = v3_add(r->sum_pos, t->head_pos);
+            for (int i = 0; i < 2; i++) { vec2 g = gaze_of(t->shape, i); r->sum_gaze[i].x += g.x; r->sum_gaze[i].y += g.y; }
             r->cal_frames++;
         }
         if (!r->calibrated && r->cal_frames <= 1) { r->cal_pos = t->head_pos; r->cal_rot = t->head_rot; } // something sensible meanwhile
         if (r->cal_time > 1.2f && r->cal_frames > 4) {
             r->cal_pos = v3_mul(r->sum_pos, 1.0f / (float)r->cal_frames);
             r->cal_rot = q_norm(r->sum_rot);
+            for (int i = 0; i < 2; i++) r->cal_gaze[i] = (vec2){r->sum_gaze[i].x / (float)r->cal_frames, r->sum_gaze[i].y / (float)r->cal_frames}; // a camera above the screen sees eyes that look down
             r->calibrated = true;
             r->want_calibrate = false;
             log_line("neutral position set");
@@ -416,7 +571,7 @@ void rig_update(Rig* r, const TrackFrame* t, const RigSettings* s, vec3 camera, 
     if (s->auto_blink) {
         if (clock > r->blink_at) { r->blink_t = 0.22f; r->blink_at = clock + 1.5f + rnd01(r) * 5; if (rnd01(r) < 0.15f) r->blink_at = clock + 0.35f; }
         if (r->blink_t > 0) { r->blink_t -= dt; float x = 1 - maxf(r->blink_t, 0) / 0.22f; auto_blink = clamp01(minf(x / 0.3f, (1 - x) / 0.45f)); }
-        if (clock > r->gaze_at) { r->gaze_at = clock + 1 + rnd01(r) * 4; r->gaze_to = rnd01(r) < 0.5f ? (vec2){0, 0} : (vec2){rnd01(r) * 16 - 8, rnd01(r) * 6 - 3}; }
+        if (clock > r->gaze_at) { r->gaze_at = clock + 1 + rnd01(r) * 4; r->gaze_to = rnd01(r) < 0.5f ? (vec2){0, 0} : (vec2){rnd01(r) * 1.3f - 0.65f, rnd01(r) * 0.6f - 0.3f}; }
         float k = 1 - expf(-dt * 22);
         r->gaze.x += (r->gaze_to.x - r->gaze.x) * k;
         r->gaze.y += (r->gaze_to.y - r->gaze.y) * k;
@@ -449,15 +604,28 @@ void rig_update(Rig* r, const TrackFrame* t, const RigSettings* s, vec3 camera, 
     for (int i = 0; i < FS_COUNT; i++) {
         float target = i == FS_BLINK_L || i == FS_BLINK_R ? now[i] : now[i] * r->presence;
         if (own && vol > 0.001f && i >= FS_JAW_FORWARD && i <= FS_UPPER_UP_R) target = maxf(target, now[i] * clamp01(vol * 3)); // the voice works without a face too
-        r->cur[i] = smooth_damp(r->cur[i], target, &r->cur_vel[i], s->smooth_shape, dt);
+        bool eyes = i < FS_JAW_FORWARD && target > 0.02f && target < 0.98f; // half-open lids and brows tremble with the camera's noise; a blink is large and goes straight through
+        r->cur[i] = smooth_damp(r->cur[i], target, &r->cur_vel[i], eyes ? s->smooth_shape / calm(0.2f, target - r->cur[i], 0.04f, 0.2f) : s->smooth_shape, dt);
     }
 
-    // ---- gaze, degrees: +x down, +y towards the avatar's right (+X)
-    const float *c = raw;
-    vec2 gl = {(c[FS_LOOK_DOWN_L] - c[FS_LOOK_UP_L]) * 20, (c[FS_LOOK_IN_L] - c[FS_LOOK_OUT_L]) * 26};
-    vec2 gr = {(c[FS_LOOK_DOWN_R] - c[FS_LOOK_UP_R]) * 20, (c[FS_LOOK_OUT_R] - c[FS_LOOK_IN_R]) * 26};
-    if (s->eyes_together) { gl.x = gr.x = (gl.x + gr.x) * 0.5f; gl.y = gr.y = (gl.y + gr.y) * 0.5f; }
-    vec2 ge[2] = {gl, gr};
+    // ---- gaze
+    if (t->tracked) {
+        vec2 g[2];
+        for (int i = 0; i < 2; i++) { // i: the avatar's eye; in a mirror it follows your other one
+            int from = s->mirror ? !i : i;
+            g[i] = gaze_of(t->shape, from);
+            g[i].x = (g[i].x - r->cal_gaze[from].x) * s->eye_move.y;
+            g[i].y = (g[i].y - r->cal_gaze[from].y) * s->eye_move.x * (s->mirror ? -1.0f : 1.0f);
+        }
+        if (s->eyes_together) { g[0].x = g[1].x = (g[0].x + g[1].x) * 0.5f; g[0].y = g[1].y = (g[0].y + g[1].y) * 0.5f; }
+        // behind a closing lid the tracker guesses, mostly "down": wait until the eye is open again
+        float shut = clamp01((maxf(t->shape[FS_BLINK_L], t->shape[FS_BLINK_R]) - 0.35f) / 0.3f);
+        for (int i = 0; i < 2; i++) {
+            float dx = g[i].x - r->eye[i].x, dy = g[i].y - r->eye[i].y, time = s->smooth_eyes / calm(0.22f, sqrtf(dx * dx + dy * dy), 0.06f, 0.3f) / lerpf(1, 0.2f, shut);
+            r->eye[i].x = smooth_damp(r->eye[i].x, g[i].x, &r->eye_vel[i].x, time, dt);
+            r->eye[i].y = smooth_damp(r->eye[i].y, g[i].y, &r->eye_vel[i].y, time, dt);
+        }
+    }
 
     // ---- facing the camera, seen from where the avatar stands
     quat root_r = q_euler(v3(0, s->turn, 0));
@@ -473,8 +641,8 @@ void rig_update(Rig* r, const TrackFrame* t, const RigSettings* s, vec3 camera, 
     // ---- gather bone rotations
     quat track[HB_COUNT];
     vec3 extra[HB_COUNT], hips_move = v3(0, 0, 0);
-    for (int b = 0; b < HB_COUNT; b++) { track[b] = q_id(); extra[b] = s->bone_offset[b]; }
-    update_arms(r, s);
+    for (int b = 0; b < HB_COUNT; b++) { track[b] = q_id(); extra[b] = s->pose.bone_offset[b]; }
+    update_arms(r, &s->pose);
     track[HB_HEAD] = q_mul(q_euler(v3(r->look_h.x * 0.7f, r->look_h.y * 0.7f, 0)), r->rot);
     quat neck_look = q_euler(v3(r->look_h.x * 0.3f, r->look_h.y * 0.3f, 0));
     float bt = s->body_turn * 2;
@@ -486,15 +654,35 @@ void rig_update(Rig* r, const TrackFrame* t, const RigSettings* s, vec3 camera, 
 
     vec3 mv = v3_mul(r->pos, r->size);
     float bm = s->body_move;
-    if (bm > 0 && has_bone(r, HB_HIPS) && has_bone(r, HB_HEAD)) { // half by shifting the hips over planted feet, half by leaning
+    if (bm > 0 && has_bone(r, HB_HIPS) && has_bone(r, HB_HEAD)) { // partly by moving the hips, partly by leaning
         float torso = maxf(r->head_h - rest_pos(r, HB_HIPS).y, 0.05f);
-        hips_move = v3(mv.x * 0.5f * bm, clampf(mv.y * 0.6f * bm, -r->head_h * 0.15f, r->head_h * 0.012f), mv.z * 0.35f * bm);
+        hips_move = s->plant_feet ? v3(mv.x * 0.5f * bm, clampf(mv.y * 0.6f * bm, -r->head_h * 0.15f, r->head_h * 0.012f), mv.z * 0.35f * bm) : v3_mul(mv, bm);
         float side = clampf(atanf(mv.x * 0.5f * bm / torso) * RAD2DEG, -22, 22), fwd = clampf(atanf(mv.z * 0.35f * bm / torso) * RAD2DEG, -15, 22);
         fwd += clampf(-mv.y * bm / torso * 18, -4, 12); // ducking bends the back
         quat lean = q_euler(v3(fwd * 0.5f, 0, -side * 0.5f));
         track[HB_SPINE] = q_mul(lean, track[HB_SPINE]);
         if (has_chest) track[HB_CHEST] = q_mul(lean, track[HB_CHEST]);
         track[HB_NECK] = q_mul(q_euler(v3(-fwd * 0.8f, 0, side * 0.8f)), track[HB_NECK]); // the head itself stays level
+    }
+
+    vec3 sl = v3_mul(v3(mv.x, mv.y * 0.5f, mv.z), s->slide), ride = v3(0, 0, 0); // ride: where the feet are, seen from the body's place
+    if (!s->plant_feet) { // loose legs trail behind the body and catch up, so it floats rather than slides
+        vec3 to = v3_add(hips_move, sl);
+        r->trail.x = smooth_damp(r->trail.x, to.x, &r->trail_vel.x, 0.16f, dt);
+        r->trail.y = smooth_damp(r->trail.y, to.y, &r->trail_vel.y, 0.12f, dt);
+        r->trail.z = smooth_damp(r->trail.z, to.z, &r->trail_vel.z, 0.16f, dt);
+        ride = v3_sub(r->trail, sl);
+    }
+
+    // ---- standing: weight on one leg, the shoulders tip the other way, the head stays level
+    const PoseSettings* ps = &s->pose;
+    if (has_bone(r, HB_HIPS) && has_bone(r, HB_HEAD)) {
+        float k = ps->weight, spine = has_chest ? 0.5f : 1.0f;
+        hips_move.x += 0.035f * k * r->size;
+        track[HB_HIPS] = q_mul(track[HB_HIPS], q_euler(v3(0, 0, 4 * k)));
+        track[HB_SPINE] = q_mul(q_euler(v3(ps->back * spine, 0, -7 * k * spine)), track[HB_SPINE]);
+        if (has_chest) track[HB_CHEST] = q_mul(q_euler(v3(ps->back * 0.5f, 0, -3.5f * k)), track[HB_CHEST]);
+        track[HB_NECK] = q_mul(q_euler(v3(-ps->back, 0, 3 * k)), track[HB_NECK]);
     }
 
     // ---- pendulums
@@ -546,21 +734,30 @@ void rig_update(Rig* r, const TrackFrame* t, const RigSettings* s, vec3 camera, 
         }
     }
 
+    if (s->plant_feet) // the hips go no further up than both legs can reach
+        for (int side = 0; side < 2; side++) {
+            if (!has_bone(r, HB_L_FOOT + side) || !has_bone(r, HB_L_UPPER_LEG + side) || !has_bone(r, HB_L_LOWER_LEG + side)) continue;
+            vec3 hip = rest_pos(r, HB_L_UPPER_LEG + side), knee = rest_pos(r, HB_L_LOWER_LEG + side), d = v3_sub(r->foot[side], v3_add(hip, hips_move));
+            d.x += (side ? 1.0f : -1.0f) * sinf(ps->stance * DEG2RAD) * maxf(hip.y - r->foot[side].y, 0);
+            float reach = (v3_len(v3_sub(knee, hip)) + v3_len(v3_sub(r->foot[side], knee))) * 0.999f, up = sqrtf(maxf(reach * reach - d.x * d.x - d.z * d.z, 0));
+            hips_move.y = minf(hips_move.y, up - (hip.y - r->foot[side].y));
+        }
+
     // ---- write the pose
     for (int i = 0; i < a->node_count; i++) { p->t[i] = a->nodes[i].t; p->r[i] = a->nodes[i].r; p->s[i] = a->nodes[i].s; }
     p->root_r = root_r;
     p->root_scale = s->scale;
-    vec3 sl = v3_mul(v3(mv.x, mv.y * 0.5f, mv.z), s->slide);
     p->root_t = v3_add(s->position, q_rot(root_r, v3_mul(sl, s->scale)));
     for (int b = 0; b < HB_COUNT; b++) {
         if (b == HB_L_EYE || b == HB_R_EYE || a->human[b] < 0) continue;
         set_bone(r, p, b, q_mul(q_mul(r->arm_base[b], track[b]), q_euler(extra[b])));
     }
+    vec2 range = {a->eye_range.x > 0.5f ? minf(a->eye_range.x, EYE_UP) : EYE_UP, a->eye_range.y > 0.5f ? minf(a->eye_range.y, EYE_SIDE) : EYE_SIDE}, ge[2];
+    float endx = maxf(s->eye_move.y, 1), endy = maxf(s->eye_move.x, 1);
     for (int side = 0; side < 2; side++) {
-        vec3 g = v3(ge[side].x * s->eye_move.y * r->presence + r->look_e.x + r->gaze.y * away, ge[side].y * s->eye_move.x * r->presence + r->look_e.y + r->gaze.x * away, 0);
-        g = v3_add(v3(clampf(g.x, -20, 20), clampf(g.y, -28, 28), 0), extra[HB_L_EYE + side]);
-        set_bone(r, p, HB_L_EYE + side, q_euler(g));
-        ge[side] = (vec2){g.x, g.y};
+        ge[side].x = eye_stop(r->eye[side].x * r->presence + r->look_e.x / EYE_UP + r->gaze.y * away, endx);
+        ge[side].y = eye_stop(r->eye[side].y * r->presence + r->look_e.y / EYE_SIDE + r->gaze.x * away, endy);
+        set_bone(r, p, HB_L_EYE + side, q_euler(v3_add(v3(ge[side].x * range.x, ge[side].y * range.y, 0), extra[HB_L_EYE + side])));
     }
     if (a->human[HB_HIPS] >= 0 && v3_len2(hips_move) > 0) {
         int n = a->human[HB_HIPS], par = a->nodes[n].parent;
@@ -587,9 +784,14 @@ void rig_update(Rig* r, const TrackFrame* t, const RigSettings* s, vec3 camera, 
         }
     }
     pose_update_world(p, 0);
-    if (v3_len2(hips_move) > 0 && s->body_move + s->idle > 0)
-        for (int side = 0; side < 2; side++)
-            if (has_bone(r, HB_L_FOOT + side)) solve_leg(r, p, side, v3_add(p->root_t, q_rot(root_r, v3_mul(r->foot[side], s->scale))));
+    for (int side = 0; side < 2; side++) {
+        if (!has_bone(r, HB_L_FOOT + side) || !has_bone(r, HB_L_UPPER_LEG + side)) continue;
+        float sx = side ? 1.0f : -1.0f, leg = maxf(rest_pos(r, HB_L_UPPER_LEG + side).y - r->foot[side].y, 0);
+        vec3 at = v3_add(r->foot[side], ride);
+        at.x += sx * sinf(ps->stance * DEG2RAD) * leg;
+        at.z += maxf(-ps->weight * sx, 0) * 0.04f * r->size; // the free leg steps forward a little
+        solve_leg(r, p, side, v3_add(p->root_t, q_rot(root_r, v3_mul(at, s->scale))), q_mul(q_euler(v3(0, sx * ps->toes, 0)), q_euler(extra[HB_L_FOOT + side])));
+    }
 
     if (a->constraint_count) pose_apply_constraints(p);
 
@@ -601,7 +803,7 @@ void rig_update(Rig* r, const TrackFrame* t, const RigSettings* s, vec3 camera, 
         mix_list(r, &r->shape[i], r->cur[i]);
     }
     if (!eye_bones) { // gaze through shapes when there are no eye bones
-        float x = (ge[0].y + ge[1].y) / 52, y = -(ge[0].x + ge[1].x) / 40;
+        float x = (ge[0].y + ge[1].y) / 2, y = -(ge[0].x + ge[1].x) / 2;
         if (r->shape[FS_LOOK_UP_L].n) {
             mix_list(r, &r->shape[FS_LOOK_UP_L], maxf(y, 0)); mix_list(r, &r->shape[FS_LOOK_UP_R], maxf(y, 0));
             mix_list(r, &r->shape[FS_LOOK_DOWN_L], maxf(-y, 0)); mix_list(r, &r->shape[FS_LOOK_DOWN_R], maxf(-y, 0));

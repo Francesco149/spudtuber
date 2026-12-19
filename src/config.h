@@ -9,6 +9,9 @@ extern "C" {
 
 typedef struct ViewSettings { float yaw, pitch, distance, fov; vec3 focus; bool framed; } ViewSettings; // orbit around focus (offset from the avatar's head); framed: user or import chose it
 
+typedef struct AvatarPose { char avatar[256]; PoseSettings pose; } AvatarPose;
+#define MAX_POSES 32
+
 typedef struct Config {
     char avatar[1024];       // path; empty = the built-in one. Relative paths are from the app's data folder
     char camera[256];        // device name; empty = the first one
@@ -26,7 +29,8 @@ typedef struct Config {
     bool hide_hint;          // the "press Tab" line
     bool warudo_asked;       // the import offer has been answered
     int window_w, window_h;
-    RigSettings rig;
+    RigSettings rig;         // rig.pose belongs to the avatar that is open
+    AvatarPose poses[MAX_POSES]; int pose_count; // the others, last used first
     ClothSettings cloth;
     RenderSettings render;
     ViewSettings view;
@@ -34,6 +38,7 @@ typedef struct Config {
 
 void config_default(Config* c);
 void config_apply_quality(Config* c, int quality); // sets the graphics and tracking fields of a preset
+void config_switch_avatar(Config* c, const char* avatar); // puts the pose of the old one away and takes out the new one's
 bool config_load(Config* c, const char* path);     // keeps defaults for whatever is missing
 bool config_save(const Config* c, const char* path);
 char* config_to_json(const Config* c);             // malloc'd
