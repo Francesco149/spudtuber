@@ -7,6 +7,10 @@ everything else that should swing does. One 6 MB program, no installer, no accou
 
 **[Download for Windows](https://github.com/Francesco149/spudtuber/releases/latest)** (a 5 MB zip)
 
+
+https://github.com/user-attachments/assets/ac6bee34-4855-4ae5-834b-cd2688f30f66
+
+
 ![The program with Spud, its built-in avatar](docs/screenshot.png)
 
 - **Opens the avatars you have**: VRM 0.x and 1.0 (`.vrm`, `.glb`), and Warudo character mods (`.warudo`) with their
