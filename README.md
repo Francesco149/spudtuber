@@ -5,6 +5,8 @@
 A small 3D VTuber app that runs on a potato. Your webcam moves your avatar's head, face and body; hair, clothes and
 everything else that should swing does. One 6 MB program, no installer, no account, no internet connection.
 
+![The program with Spud, its built-in avatar](docs/screenshot.png)
+
 - **Opens the avatars you have**: VRM 0.x and 1.0 (`.vrm`, `.glb`), and Warudo character mods (`.warudo`) with their
   cloth physics.
 - **Brings a Warudo setup over in one click**: avatar, tracking curves, pendulum physics, pose, camera and light of a
@@ -44,13 +46,16 @@ Best: on the **OBS** page tick *Share with OBS*, and in OBS add a *Spout2 Captur
 
 ## How fast
 
-Measured with a 39,000 triangle avatar with 7 cloth parts, 1280x720, tracking 30 faces a second:
+Measured with a 39,000 triangle avatar with 7 cloth parts, tracking a face all the time:
 
-| PC | Preset | Frames | CPU (of one core) | Memory |
+| PC | Preset | Frames a second | CPU (of one core) | Memory |
 |---|---|---|---|---|
-| Laptop, i5-1335U, Iris Xe | Medium | 60 | about 50% | 210 MB |
-| Desktop, Ryzen 5900X, RTX 5060 | Medium | 60 | about 25% | 180 MB |
-| The laptop with its graphics chip switched off | Potato | 34 | all of it | 90 MB |
+| Laptop, i5-1335U, Iris Xe | Potato | 30 | 41% | 130 MB |
+| | Medium | 60 | 52% | 200 MB |
+| Desktop, Ryzen 5900X, RTX 5060 | Medium | 60 | 25% | 180 MB |
+| The laptop without its graphics chip (software drawing) | Potato | 34 | 3.4 cores | 90 MB |
+
+Eight minutes on the laptop at Medium: 60 frames a second throughout, longest frame 19 ms, memory unchanged.
 
 ## Privacy
 
