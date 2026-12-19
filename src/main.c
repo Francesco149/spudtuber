@@ -30,7 +30,7 @@ static struct {
     double last, fps_t; int fps_n; double work;
     int drag_button;
     // command line
-    char shot[1024]; int shot_frame, frame; double bench; double bench_start; char cli_avatar[1024], cli_camera[512], cli_config[1024]; bool temp_config; int w, h;
+    char shot[1024]; int shot_frame, frame; double bench; double bench_start; char cli_avatar[1024], cli_scene[256], cli_camera[512], cli_config[1024]; bool temp_config; int w, h;
     double b_track, b_cloth, b_render, b_total, b_worst; int b_n;
     RenderOutput* shot_out; char shot_path[1100];
     WarudoScene pending_scene; bool have_pending;
@@ -317,7 +317,7 @@ static void init(void) {
     warudo_find(&app.warudo);
     app.offer_warudo = app.warudo.present && app.warudo.scene_count > 0 && !app.cfg.warudo_asked && !M.temp_config;
     app.panel = !app.no_ui;
-    app_load_avatar(*M.cli_avatar ? M.cli_avatar : app.cfg.avatar);
+    if (!*M.cli_scene || !app_import_warudo(M.cli_scene)) app_load_avatar(*M.cli_avatar ? M.cli_avatar : app.cfg.avatar);
     M.last = M.fps_t = time_now();
 }
 static void bench_tick(double dt, double work_ms) {
@@ -463,6 +463,7 @@ sapp_desc sokol_main(int argc, char* argv[]) {
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : "";
         if (!strcmp(a, "--avatar")) { str_copy(M.cli_avatar, sizeof M.cli_avatar, v); i++; }
+        else if (!strcmp(a, "--import")) { str_copy(M.cli_scene, sizeof M.cli_scene, v); i++; } // a Warudo scene, e.g. DefaultScene.json
         else if (!strcmp(a, "--camera")) { str_copy(M.cli_camera, sizeof M.cli_camera, v); i++; }
         else if (!strcmp(a, "--config")) { str_copy(M.cli_config, sizeof M.cli_config, v); i++; }
         else if (!strcmp(a, "--data")) { str_copy(app.data_dir, sizeof app.data_dir, v); i++; }
