@@ -63,6 +63,7 @@ void rig_settings_default(RigSettings* s) {
     s->body_move = 0.5f;
     s->slide = 0.25f;
     s->plant_feet = false;
+    s->leg_trail = 1;
     s->body_turn = 0.5f;
     s->neck_comp = 0.5f; s->chest_turn = 0.25f; s->spine_turn = 0.4f;
     s->eye_move = (vec2){1, 1};
@@ -668,9 +669,11 @@ void rig_update(Rig* r, const TrackFrame* t, const RigSettings* s, vec3 camera, 
     vec3 sl = v3_mul(v3(mv.x, mv.y * 0.5f, mv.z), s->slide), ride = v3(0, 0, 0); // ride: where the feet are, seen from the body's place
     if (!s->plant_feet) { // loose legs trail behind the body and catch up, so it floats rather than slides
         vec3 to = v3_add(hips_move, sl);
-        r->trail.x = smooth_damp(r->trail.x, to.x, &r->trail_vel.x, 0.16f, dt);
-        r->trail.y = smooth_damp(r->trail.y, to.y, &r->trail_vel.y, 0.12f, dt);
-        r->trail.z = smooth_damp(r->trail.z, to.z, &r->trail_vel.z, 0.16f, dt);
+        float late = s->leg_trail;
+        r->trail.x = smooth_damp(r->trail.x, to.x, &r->trail_vel.x, 0.16f * late, dt);
+        r->trail.y = smooth_damp(r->trail.y, to.y, &r->trail_vel.y, 0.12f * late, dt);
+        r->trail.z = smooth_damp(r->trail.z, to.z, &r->trail_vel.z, 0.16f * late, dt);
+        if (late <= 0) r->trail = to;
         ride = v3_sub(r->trail, sl);
     }
 
@@ -727,8 +730,9 @@ void rig_update(Rig* r, const TrackFrame* t, const RigSettings* s, vec3 camera, 
         extra[HB_R_SHOULDER] = v3_add(extra[HB_R_SHOULDER], v3(0, 0, 0.9f * br * k));
         extra[HB_L_UPPER_ARM] = v3_add(extra[HB_L_UPPER_ARM], v3(0, 0, (0.8f * br + 0.6f * sw) * k));
         extra[HB_R_UPPER_ARM] = v3_add(extra[HB_R_UPPER_ARM], v3(0, 0, (-0.8f * br + 0.6f * sw) * k));
-        hips_move.x += 0.006f * sw * k * r->size;
-        hips_move.y -= 0.0022f * (1 + br) * k * r->size;
+        vec3 sway = v3_mul(v3(0.006f * sw, -0.0022f * (1 + br), 0), k * r->size);
+        hips_move = v3_add(hips_move, sway);
+        if (!s->plant_feet) ride = v3_madd(ride, sway, 1 - clamp01(s->leg_trail)); // rigid legs sway along, loose ones stand still meanwhile
         if (away > 0.01f) { // look around when nobody drives it
             track[HB_HEAD] = q_mul(track[HB_HEAD], q_euler(v3(1.8f * sw2 * away * k, 5 * sw * away * k, 2.2f * sw2 * away * k)));
         }

@@ -19,7 +19,7 @@ static const Field fields[] = {
     {"view", "fov", F_F, OFF(view.fov), 0, 5, 120}, {"view", "focus", F_V3, OFF(view.focus), 0, -100, 100}, {"view", "framed", F_B, OFF(view.framed), 0, 0, 0},
     {"motion", "mirror", F_B, OFF(rig.mirror), 0, 0, 0, 2}, {"motion", "head_turn", F_V3, OFF(rig.head_turn), 0, -4, 4}, {"motion", "head_offset", F_V3, OFF(rig.head_offset), 0, -90, 90},
     {"motion", "head_move", F_V3, OFF(rig.head_move), 0, -10, 10}, {"motion", "head_move_limit", F_F, OFF(rig.head_move_limit), 0, 0, 5},
-    {"motion", "body_move", F_F, OFF(rig.body_move), 0, 0, 2}, {"motion", "slide", F_F, OFF(rig.slide), 0, 0, 3}, {"motion", "plant_feet", F_B, OFF(rig.plant_feet), 0, 0, 0}, {"motion", "body_turn", F_F, OFF(rig.body_turn), 0, 0, 2},
+    {"motion", "body_move", F_F, OFF(rig.body_move), 0, 0, 2}, {"motion", "slide", F_F, OFF(rig.slide), 0, 0, 3}, {"motion", "plant_feet", F_B, OFF(rig.plant_feet), 0, 0, 0}, {"motion", "leg_trail", F_F, OFF(rig.leg_trail), 0, 0, 3}, {"motion", "body_turn", F_F, OFF(rig.body_turn), 0, 0, 2},
     {"motion", "neck_comp", F_F, OFF(rig.neck_comp), 0, -2, 2}, {"motion", "chest_turn", F_F, OFF(rig.chest_turn), 0, -2, 2}, {"motion", "spine_turn", F_F, OFF(rig.spine_turn), 0, -2, 2},
     {"motion", "body_turn_axes", F_V3, OFF(rig.body_turn_axes), 0, -2, 2}, {"motion", "eye_move", F_V2, OFF(rig.eye_move), 0, -4, 4},
     {"motion", "eyes_together", F_B, OFF(rig.eyes_together), 0, 0, 0}, {"motion", "blink_together", F_B, OFF(rig.blink_together), 0, 0, 0}, {"motion", "limit_squint", F_B, OFF(rig.limit_squint), 0, 0, 0},

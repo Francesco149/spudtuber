@@ -384,6 +384,9 @@ static void tab_motion() {
     percent("Turn along", &r.body_turn, 1, "Chest and waist follow the head", 0.5f);
     percent("Slide along", &r.slide, 2, "The whole avatar moves with you, without leaning", 0.25f);
     check("Feet stay on the ground", &r.plant_feet, "Off: the avatar floats along and its legs trail behind. On: it bends and leans over feet that stand still.");
+    ImGui::BeginDisabled(r.plant_feet);
+    percent("Loose legs", &r.leg_trail, 2, "How far the legs trail behind when you move. 0% keeps them straight under the body.", 1);
+    ImGui::EndDisabled();
     percent("Breathing and sway", &r.idle, 2, nullptr, 0.6f);
     note("How arms and legs rest: Avatar page, Pose.");
     if (section("Smoothing")) {

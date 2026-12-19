@@ -82,6 +82,7 @@ typedef struct RigSettings {
     float body_move;         // 0..1: how much of the head's movement the body leans and steps into
     float slide;             // 0..1: how much of it moves the whole avatar
     bool plant_feet;         // off: the avatar floats along and its legs trail behind
+    float leg_trail;         // how far behind: 0 = the legs go along rigidly, 1 = normal
     float body_turn;         // 0..1: the body turns with the head
     float neck_comp, chest_turn, spine_turn; vec3 body_turn_axes;
     vec2 eye_move;           // gains on x, y; 1 = a full glance uses the avatar's whole eye range

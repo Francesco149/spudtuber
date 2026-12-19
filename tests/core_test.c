@@ -185,6 +185,32 @@ static void test_behaviour(const char* path) { // eyes, mirror, feet, arms
     }
     pose_free(p); avatar_free(a); free(c);
 }
+static void test_legs(const char* path) { // loose legs trail, rigid ones never leave their place under the hips
+    char err[200];
+    Avatar* a = avatar_load(path, err, sizeof err);
+    if (!a) return;
+    Config* c = XNEW(Config);
+    float lag[3];
+    for (int i = 0; i < 3; i++) {
+        config_default(c);
+        c->rig.leg_trail = (float)i; // the sway of the resting body stays on: it must not move rigid legs either
+        Rig* r = rig_create(a);
+        Pose* p = pose_create(a);
+        TrackFrame t = {.tracked = true, .head_rot = q_id(), .head_pos = {0, 0, -0.5f}};
+        run_rig(r, &t, &c->rig, p, 3);
+        float start = bone_at(a, p, HB_L_FOOT).x - bone_at(a, p, HB_HIPS).x;
+        lag[i] = 0;
+        for (int k = 0; k < 240; k++) {
+            t.head_pos = v3(0.12f * sinf((float)k * 0.08f), 0.04f * sinf((float)k * 0.13f), -0.5f);
+            rig_update(r, &t, &c->rig, v3(0, 0.7f, 3), 1 / 60.0f, p);
+            lag[i] = maxf(lag[i], fabsf(bone_at(a, p, HB_L_FOOT).x - bone_at(a, p, HB_HIPS).x - start));
+        }
+        pose_free(p); rig_free(r);
+    }
+    CHECK(lag[0] < 1e-4f && lag[1] > 0.005f && lag[2] > lag[1] * 1.2f, "legs lag by %.2f, %.2f, %.2f mm", lag[0] * 1000, lag[1] * 1000, lag[2] * 1000);
+    printf("legs at 0, 100 and 200%%: %.1f, %.1f and %.1f mm behind at most\n", lag[0] * 1000, lag[1] * 1000, lag[2] * 1000);
+    avatar_free(a); free(c);
+}
 static void test_pins(const char* path) { // bones the avatar's maker pinned, switched off or left out do not swing; the others do
     char err[200];
     Avatar* a = avatar_load(path, err, sizeof err);
@@ -261,7 +287,7 @@ static void fuzz_gltf(const char* path, double seconds) {
 }
 int main(int argc, char** argv) {
     const char* glb = argc > 1 ? argv[1] : "assets/spud.glb";
-    test_math(); test_json(); test_config(); test_pendulum(); test_motion(glb); test_behaviour(glb); test_pins(glb);
+    test_math(); test_json(); test_config(); test_pendulum(); test_motion(glb); test_behaviour(glb); test_legs(glb); test_pins(glb);
     fuzz_gltf(glb, argc > 2 ? atof(argv[2]) : 20);
     printf(failed ? "%d checks failed\n" : "all fine\n", failed);
     return failed != 0;
