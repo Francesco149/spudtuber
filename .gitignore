@@ -1,0 +1,18 @@
+# Private data never enters this repo: avatars, Warudo scenes, recordings and settings live in ../spudtuber-private
+# or in private/ (ignored).
+private/
+build/
+dist/
+.zig-cache/
+zig-out/
+*.warudo
+*.vrm
+*.fbx
+*.blend
+*.blend1
+*.task
+*.tflite
+config.json
+*.log
+.DS_Store
+__pycache__/
