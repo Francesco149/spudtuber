@@ -158,7 +158,7 @@ static void poiyomi(Import* im, const Props* p, AvMaterial* m, MatExtra* x) {
     if (on(p, "_EnableOutlines")) {
         m->outline_width = num(p, "_LineWidth", 0) * 0.01f; // centimetres
         m->outline_color = color(p, "_LineColor", WHITE);
-        if (texture_id(p, "_OutlineMask")) log_line("material %s: the mask of its outline is not used, the line is drawn everywhere", m->name);
+        m->tex_outline_mask = tex(im, p, "_OutlineMask") + 1;
     }
 }
 
@@ -200,7 +200,7 @@ static void liltoon(Import* im, const Props* p, AvMaterial* m, MatExtra* x) {
     if (str_ifind(p->shader, "outline") || (str_ifind(p->shader, "multi") && on(p, "_UseOutline"))) {
         m->outline_width = num(p, "_OutlineWidth", 0.08f) * 0.01f;
         m->outline_color = color(p, "_OutlineColor", WHITE);
-        if (texture_id(p, "_OutlineWidthMask")) log_line("material %s: the mask of its outline is not used, the line is drawn everywhere", m->name);
+        m->tex_outline_mask = tex(im, p, "_OutlineWidthMask") + 1;
     }
 }
 

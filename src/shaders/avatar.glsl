@@ -165,13 +165,15 @@ void main() { // for very weak GPUs: one texture, two tones
 layout(binding=1) uniform ol_params {
     vec4 color;       // rgb colour, w: how much of the base texture it takes on
     vec4 light;
-    vec4 cut;         // x cutoff (< 0: none)
+    vec4 cut;         // x cutoff (< 0: none), y 1 = has a mask
 };
 layout(binding=1) uniform texture2D base_tex;
+layout(binding=2) uniform texture2D mask_tex;
 layout(binding=1) uniform sampler base_smp;
 in vec2 v_uv;
 out vec4 frag;
 void main() {
+    if (cut.y > 0.5 && texture(sampler2D(mask_tex, base_smp), v_uv).r < 0.3) discard;
     vec4 base = texture(sampler2D(base_tex, base_smp), v_uv);
     if (cut.x >= 0.0 && base.a < cut.x) discard;
     frag = vec4(mix(color.rgb, color.rgb * base.rgb, color.w) * light.rgb, 1.0);

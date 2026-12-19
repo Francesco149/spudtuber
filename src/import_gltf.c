@@ -240,6 +240,7 @@ static void material_mtoon0(Ctx* c, AvMaterial* m, const Json* p) { // VRM 0.x k
     m->cutoff = json_f(f, "_Cutoff", 0.5f);
     int cull = (int)json_f(f, "_CullMode", 2);
     m->cull = cull == 0 ? AV_CULL_NONE : cull == 1 ? AV_CULL_FRONT : AV_CULL_BACK;
+    m->tex_outline_mask = tex_prop(c, t, "_OutlineWidthTexture") + 1;
     int owm = (int)json_f(f, "_OutlineWidthMode", 0);
     m->outline_width = owm == 1 ? json_f(f, "_OutlineWidth", 0) * 0.01f : owm == 2 ? json_f(f, "_OutlineWidth", 0) * 0.005f : 0;
     vec3 oc = read_rgb(json_get(v, "_OutlineColor"), v3(0, 0, 0), true);
@@ -301,6 +302,7 @@ static void load_materials(Ctx* c) {
             m->rim_power = json_f(mt, "parametricRimFresnelPowerFactor", 5);
             m->rim_strength = v3_len2(m->rim_color) > 0 ? 1.0f : 0;
             const char* ow = json_str(mt, "outlineWidthMode", "none");
+            m->tex_outline_mask = tex_index(c, json_get(mt, "outlineWidthMultiplyTexture")) + 1;
             m->outline_width = !strcmp(ow, "none") ? 0 : json_f(mt, "outlineWidthFactor", 0) * (!strcmp(ow, "screenCoordinates") ? 0.5f : 1);
             vec3 oc = read_rgb(json_get(mt, "outlineColorFactor"), v3(0, 0, 0), false);
             m->outline_color = (vec4){oc.x, oc.y, oc.z, 1};

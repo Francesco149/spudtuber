@@ -42,6 +42,7 @@ typedef struct AvMaterial {
     char name[96];
     char source_shader[96];  // what it came from, for the log
     int tex_base, tex_shade, tex_emission, tex_matcap, tex_normal; // texture index or -1
+    int tex_outline_mask;    // its red channel switches the outline off where dark; 0 = none, else texture index + 1
     vec4 base_color;         // linear, multiplies tex_base
     vec3 shade_color;        // linear, multiplies tex_shade (tex_base when -1) in shadow
     vec3 emission;           // linear
