@@ -281,7 +281,7 @@ static void tab_face() {
         if (ImGui::Selectable("Off", !strcmp(c.camera, "off"))) { str_copy(c.camera, sizeof c.camera, "off"); touched(true); }
         ImGui::EndCombo();
     }
-    if (c.preview && s.state >= TS_NO_FACE && app.preview.w) {
+    if (c.preview && s.state >= TS_BLACK && app.preview.w) {
         float w = ImGui::GetContentRegionAvail().x, h = w * (float)app.preview.h / (float)app.preview.w;
         if (h > w * 0.75f) { w = w * 0.75f * w / h; h = ImGui::GetContentRegionAvail().x * 0.75f; }
         ImVec2 uv0(r.mirror ? 1.0f : 0.0f, 0), uv1(r.mirror ? 0.0f : 1.0f, 1);
@@ -559,6 +559,7 @@ static void status_line() {
     case TS_OPENING: dot(WARN); ImGui::TextUnformatted("Opening the camera..."); break;
     case TS_NO_CAMERA: dot(BAD); if (s.message[0] >= 'a' && s.message[0] <= 'z') s.message[0] -= 32; ImGui::TextWrapped("%s", s.message[0] ? s.message : "No camera"); break;
     case TS_NO_PICTURE: dot(BAD); ImGui::TextWrapped("No picture: %s", s.message); break;
+    case TS_BLACK: dot(WARN); ImGui::TextWrapped("The picture is black. Is the camera covered or unplugged?"); break;
     case TS_NO_FACE: dot(WARN); ImGui::TextUnformatted("No face in view"); break;
     case TS_TRACKING: dot(GOOD); ImGui::TextUnformatted(app.rig && !rig_is_calibrated(app.rig) ? "Got you! Look straight ahead..." : "Following your face"); break;
     }

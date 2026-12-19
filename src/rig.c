@@ -586,6 +586,8 @@ void rig_update(Rig* r, const TrackFrame* t, const RigSettings* s, vec3 camera, 
         for (int side = 0; side < 2; side++)
             if (has_bone(r, HB_L_FOOT + side)) solve_leg(r, p, side, v3_add(p->root_t, q_rot(root_r, v3_mul(r->foot[side], s->scale))));
 
+    if (a->constraint_count) pose_apply_constraints(p);
+
     // ---- shapes
     for (int i = 0; i < a->mesh_count; i++) memcpy(r->mix[i], a->meshes[i].morph_default, sizeof(float) * (size_t)a->meshes[i].morph_count);
     bool own_blink = r->shape[FS_BLINK_L].n > 0, eye_bones = has_bone(r, HB_L_EYE);

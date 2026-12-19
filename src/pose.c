@@ -57,6 +57,30 @@ void pose_update_subtree(Pose* p, int node) {
         update_one(p, i);
     }
 }
+void pose_apply_constraints(Pose* p) {
+    const Avatar* a = p->avatar;
+    for (int i = 0; i < a->constraint_count; i++) {
+        const AvConstraint* c = &a->constraints[i];
+        const AvNode *dst = &a->nodes[c->node], *src = &a->nodes[c->source];
+        quat rest = dst->r, want = rest;
+        if (c->type == AV_CONSTRAINT_AIM) { // point the axis at the source
+            quat pr = dst->parent >= 0 ? p->world_r[dst->parent] : p->root_r;
+            vec3 at = m4_point(&p->world[c->node], v3(0, 0, 0)), to = m4_point(&p->world[c->source], v3(0, 0, 0));
+            vec3 from = q_rot(q_mul(pr, rest), c->axis);
+            want = q_mul(q_conj(pr), q_mul(q_from_to(from, v3_sub(to, at)), q_mul(pr, rest)));
+        } else {
+            quat d = q_mul(q_conj(src->r), p->r[c->source]); // what the source did since rest, in its own frame
+            if (c->type == AV_CONSTRAINT_ROLL) { // only the part around the axis
+                quat in_parent = q_mul(src->r, q_mul(d, q_conj(src->r))), in_dst = q_mul(q_conj(rest), q_mul(in_parent, rest));
+                vec3 turned = q_rot(in_dst, c->axis);
+                d = q_mul(q_conj(q_from_to(c->axis, turned)), in_dst);
+            }
+            want = q_mul(rest, d);
+        }
+        p->r[c->node] = q_slerp(rest, want, c->weight);
+        pose_update_subtree(p, c->node);
+    }
+}
 void pose_set_morph(Pose* p, int mesh, int morph, float w) {
     float* f = &p->morph[mesh][morph];
     if (fabsf(*f - w) < 1e-4f && !(w == 0 && *f != 0)) return;

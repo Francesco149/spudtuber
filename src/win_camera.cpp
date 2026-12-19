@@ -91,6 +91,8 @@ struct Camera {
     uint8_t* bgra; int ow, oh, step;
 };
 STDMETHODIMP Grabber::BufferCB(double, BYTE* data, LONG size) { // the driver's thread: only copy, newest picture wins
+    double now = time_now();
+    if (now - cam->time < 0.002) Sleep(8); // some drivers, the PS3 Eye's without a camera, send empty pictures as fast as they can
     AcquireSRWLockExclusive(&cam->lock);
     cam->size = (size_t)size < cam->cap ? (size_t)size : cam->cap;
     memcpy(cam->latest, data, cam->size);

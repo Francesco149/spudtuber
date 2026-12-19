@@ -26,6 +26,7 @@ void pose_free(Pose* p);
 void pose_reset(Pose* p);    // rest pose, default shapes
 void pose_update_world(Pose* p, int first); // locals -> world for nodes >= first
 void pose_update_subtree(Pose* p, int node);
+void pose_apply_constraints(Pose* p); // after the rig, before the cloth; needs and updates world matrices
 void pose_set_morph(Pose* p, int mesh, int morph, float w);
 
 #ifdef __cplusplus

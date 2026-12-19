@@ -6,7 +6,7 @@
 extern "C" {
 #endif
 
-typedef enum TrackerState { TS_OFF, TS_OPENING, TS_NO_CAMERA, TS_NO_PICTURE, TS_NO_FACE, TS_TRACKING } TrackerState;
+typedef enum TrackerState { TS_OFF, TS_OPENING, TS_NO_CAMERA, TS_NO_PICTURE, TS_BLACK, TS_NO_FACE, TS_TRACKING } TrackerState;
 typedef struct TrackerStatus {
     TrackerState state;
     char message[256];       // why there is no camera, or what it delivers

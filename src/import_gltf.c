@@ -711,6 +711,20 @@ Avatar* import_gltf(const uint8_t* data, size_t size, const char* path, char* er
     if (vrm1) load_vrm1(&c, vrm1, json_get(ext, "VRMC_springBone"));
     else if (vrm0) load_vrm0(&c, vrm0);
     if (!*a->name) { str_copy(a->name, sizeof a->name, path_base(path)); char* dot = strrchr(a->name, '.'); if (dot && dot != a->name) *dot = 0; }
+    for (int i = 0; i < nn; i++) {
+        const Json* k = json_get(json_get(json_get(json_at(nodes, i), "extensions"), "VRMC_node_constraint"), "constraint");
+        static const char* const kinds[3] = {"rotation", "roll", "aim"};
+        for (int t = 0; t < 3; t++) {
+            const Json* q = json_get(k, kinds[t]);
+            int src = map_node(&c, json_num(json_get(q, "source"), -1));
+            if (!q || src < 0 || c.node_map[i] < 0) continue;
+            const char* ax = json_str(q, t == 1 ? "rollAxis" : "aimAxis", "X");
+            vec3 axis = strstr(ax, "X") ? v3(1, 0, 0) : strstr(ax, "Y") ? v3(0, 1, 0) : v3(0, 0, 1);
+            if (strstr(ax, "Negative")) axis = v3_mul(axis, -1);
+            a->constraints = (AvConstraint*)xrealloc(a->constraints, sizeof(AvConstraint) * (size_t)(a->constraint_count + 1));
+            a->constraints[a->constraint_count++] = (AvConstraint){(AvConstraintType)t, c.node_map[i], src, flip_v(&c, axis), clamp01(json_f(q, "weight", 1))};
+        }
+    }
     free(c.node_map);
     free(c.mesh_of_node);
     json_free(j);

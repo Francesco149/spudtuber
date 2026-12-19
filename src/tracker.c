@@ -49,7 +49,13 @@ static void make_preview(const CamFrame* f, const FaceResult* r) {
     T.view.serial++;
     mutex_unlock(&T.lock);
 }
-static void publish(const FaceResult* r, double t) {
+static bool is_black(const CamFrame* f) { // covered, switched off, or a driver without a camera behind it
+    int top = 0;
+    for (int y = 4; y < f->h; y += 16)
+        for (int x = 4; x < f->w; x += 16) top = maxi(top, f->pixels[(size_t)y * (size_t)f->stride + (size_t)(x * f->bpp) + 1]);
+    return top < 14;
+}
+static void publish(const FaceResult* r, double t, bool black) {
     TrackFrame f;
     memset(&f, 0, sizeof f);
     f.tracked = r->detected;
@@ -67,7 +73,7 @@ static void publish(const FaceResult* r, double t) {
     T.frame = f;
     T.frame_time = t;
     T.have = true;
-    T.status.state = f.tracked ? TS_TRACKING : TS_NO_FACE;
+    T.status.state = f.tracked ? TS_TRACKING : black ? TS_BLACK : TS_NO_FACE;
     mutex_unlock(&T.lock);
 }
 static void worker(void* arg) {
@@ -80,7 +86,7 @@ static void worker(void* arg) {
     Capture* cam = NULL;
     uint32_t seen = 0;
     int quality = -1, threads = 0;
-    double next_try = 0, last_pic = 0, next_track = 0, fps_t = time_now();
+    double lit_at = time_now(), next_try = 0, last_pic = 0, next_track = 0, fps_t = time_now();
     int pics = 0, tracks = 0, fails = 0;
     float ms = 0;
     FaceResult* res = XNEW(FaceResult);
@@ -163,7 +169,10 @@ static void worker(void* arg) {
         pics++;
         if (now < next_track) continue;
         next_track = maxf(0, (float)(now - next_track)) > 0.1f ? now + 0.8 / fps : next_track + 1.0 / fps; // 0.8: a camera at the same rate must not lose every other picture
+        bool black = is_black(&f);
+        if (!black) lit_at = now;
         double t0 = time_now();
+        if (black) { memset(res, 0, sizeof *res); face_tracker_reset(ft); } else
         face_tracker_process(ft, f.pixels, f.w, f.h, f.stride, f.bpp, f.bgr, f.time, res);
         ms = ms * 0.9f + (float)((time_now() - t0) * 1000) * 0.1f;
         tracks++;
@@ -171,7 +180,7 @@ static void worker(void* arg) {
         T.status.cam_w = f.w;
         T.status.cam_h = f.h;
         mutex_unlock(&T.lock);
-        publish(res, f.time);
+        publish(res, f.time, now - lit_at > 1.5);
         if (preview) make_preview(&f, res);
     }
     capture_close(cam);

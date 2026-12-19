@@ -154,6 +154,10 @@ typedef struct AvCloth {
 typedef struct AvExprBind { int mesh, morph; float weight; } AvExprBind;
 typedef struct AvExpression { char name[64]; int count; AvExprBind* binds; bool binary; } AvExpression;
 
+// A node that copies part of another one's rotation (twist bones). VRM 1.0 constraints.
+typedef enum AvConstraintType { AV_CONSTRAINT_ROTATION, AV_CONSTRAINT_ROLL, AV_CONSTRAINT_AIM } AvConstraintType;
+typedef struct AvConstraint { AvConstraintType type; int node, source; vec3 axis; float weight; } AvConstraint;
+
 typedef struct Avatar {
     char name[96], author[96], license[160];
     char source[16];         // "vrm0", "vrm1", "gltf", "warudo"
@@ -165,6 +169,7 @@ typedef struct Avatar {
     int collider_count; AvCollider* colliders;
     int cloth_count; AvCloth* cloths;
     int expression_count; AvExpression* expressions;
+    int constraint_count; AvConstraint* constraints;
     vec3 eye_offset;         // from the head bone to between the eyes, model space; zero = unknown
 } Avatar;
 

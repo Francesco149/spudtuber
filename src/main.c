@@ -27,7 +27,7 @@ static struct {
     LipSync* lips; void* mic; double mic_retry;
     RenderOutput* share; SharedOutput* shared; int share_w, share_h;
     char bg_path[1024];
-    double last, fps_t; int fps_n; double work;
+    double last, next_frame, fps_t; int fps_n; double work;
     int drag_button; bool shot_panel;
     // command line
     char shot[1024]; int shot_frame, frame; double bench; double bench_start; char cli_avatar[1024], cli_scene[256], cli_camera[512], cli_config[1024]; bool temp_config; int w, h;
@@ -343,13 +343,12 @@ static void bench_tick(double dt, double work_ms) {
     }
 }
 static void frame(void) {
-    double now = time_now(), dt = now - M.last, want = 1.0 / maxi(app.cfg.fps, 10);
-    if (dt < want * 0.9) { // the frame limit; the display's own rhythm rounds it up
-        double left = want * 0.9 - dt;
-        if (left > 0.001) sleep_ms((int)(left * 1000));
-        now = time_now();
-        dt = now - M.last;
-    }
+    // The frame limit keeps its own timetable: on a 144 Hz display 60 is reached by waiting for two or three refreshes
+    // in turn, not by rounding every frame the same way.
+    double want = 1.0 / maxi(app.cfg.fps, 10), now = time_now();
+    if (now < M.next_frame - 0.001) { sleep_ms((int)((M.next_frame - now) * 1000)); now = time_now(); }
+    M.next_frame = now - M.next_frame > want ? now + want * 0.5 : M.next_frame + want;
+    double dt = now - M.last;
     M.last = now;
     double t0 = now;
     if (app.load == LOAD_RUNNING && M.load_done) finish_load();

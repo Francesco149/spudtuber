@@ -37,7 +37,7 @@ void avatar_free(Avatar* a) {
         free(c->roots); free(c->joints); free(c->meshes); free(c->colliders); free(c->paint_pos); free(c->paint_attr);
     }
     for (int i = 0; i < a->expression_count; i++) free(a->expressions[i].binds);
-    free(a->nodes); free(a->textures); free(a->materials); free(a->meshes); free(a->colliders); free(a->cloths); free(a->expressions);
+    free(a->nodes); free(a->textures); free(a->materials); free(a->meshes); free(a->colliders); free(a->cloths); free(a->expressions); free(a->constraints);
     free(a);
 }
 int avatar_find_node(const Avatar* a, const char* name) {
