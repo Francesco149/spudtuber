@@ -8,7 +8,7 @@ static struct {
     Thread thread;
     volatile bool quit;
     const void* model; size_t model_size;
-    char camera[512]; int fps, quality, threads; bool preview; uint32_t revision; bool rescan;
+    char camera[512]; int fps, quality, threads, view_mode; uint32_t revision; bool rescan;
     CamDevice cams[16]; int cam_count;
     TrackFrame frame; double frame_time; bool have;
     TrackerStatus status;
@@ -23,24 +23,30 @@ static void set_state(TrackerState s, const char* msg) {
     mutex_unlock(&T.lock);
     if (changed && msg && (s == TS_NO_CAMERA || s == TS_NO_PICTURE)) log_line("camera: %s", msg);
 }
-static void make_preview(const CamFrame* f, const FaceResult* r) {
+static void dot(uint8_t* px, int w, int h, int x, int y, const uint8_t* c) {
+    if (x < 0 || y < 0 || x >= w || y >= h) return;
+    uint8_t* d = px + (y * w + x) * 4;
+    d[0] = c[0]; d[1] = c[1]; d[2] = c[2];
+}
+static void make_preview(const CamFrame* f, const FaceResult* r, bool picture) { // without the picture nothing of it is copied
     static uint8_t px[PREVIEW_W * PREVIEW_W * 4];
     int w = PREVIEW_W, h = f->h * PREVIEW_W / f->w;
     if (h > PREVIEW_W) { w = w * PREVIEW_W / h; h = PREVIEW_W; }
     for (int y = 0; y < h; y++) {
         const uint8_t* row = f->pixels + (size_t)(y * f->h / h) * (size_t)f->stride;
         for (int x = 0; x < w; x++) {
-            const uint8_t* s = row + (x * f->w / w) * f->bpp;
             uint8_t* d = px + (y * w + x) * 4;
+            if (!picture) { d[0] = 30; d[1] = 28; d[2] = 34; d[3] = 255; continue; }
+            const uint8_t* s = row + (x * f->w / w) * f->bpp;
             d[0] = s[f->bgr ? 2 : 0]; d[1] = s[1]; d[2] = s[f->bgr ? 0 : 2]; d[3] = 255;
         }
     }
     if (r->detected)
         for (int i = 0; i < 478; i++) {
             int x = (int)(r->landmarks[i * 3] * (float)w), y = (int)(r->landmarks[i * 3 + 1] * (float)h);
-            if (x < 0 || y < 0 || x >= w || y >= h) continue;
-            uint8_t* d = px + (y * w + x) * 4;
-            d[0] = 120; d[1] = 255; d[2] = 170;
+            static const uint8_t face[3] = {120, 255, 170}, iris[3] = {255, 200, 90};
+            dot(px, w, h, x, y, i < 468 ? face : iris);
+            if (i >= 468) { dot(px, w, h, x + 1, y, iris); dot(px, w, h, x, y + 1, iris); dot(px, w, h, x + 1, y + 1, iris); } // the last ten are the irises
         }
     mutex_lock(&T.lock);
     T.view.w = w;
@@ -93,7 +99,8 @@ static void worker(void* arg) {
     while (!T.quit) {
         char want[512];
         mutex_lock(&T.lock);
-        bool changed = seen != T.revision, scan = T.rescan, preview = T.preview;
+        bool changed = seen != T.revision, scan = T.rescan;
+        int view = T.view_mode;
         seen = T.revision;
         T.rescan = false;
         str_copy(want, sizeof want, T.camera);
@@ -181,7 +188,7 @@ static void worker(void* arg) {
         T.status.cam_h = f.h;
         mutex_unlock(&T.lock);
         publish(res, f.time, now - lit_at > 1.5);
-        if (preview) make_preview(&f, res);
+        if (view != VIEW_NONE) make_preview(&f, res, view == VIEW_PICTURE);
     }
     capture_close(cam);
     face_tracker_destroy(ft);
@@ -196,13 +203,13 @@ void tracker_start(const void* model, size_t size) {
     thread_start(&T.thread, worker, NULL);
 }
 void tracker_stop(void) { T.quit = true; thread_join(&T.thread); }
-void tracker_configure(const char* camera, int fps, int quality, int threads, bool preview) {
+void tracker_configure(const char* camera, int fps, int quality, int threads, int view) {
     mutex_lock(&T.lock);
     if (strcmp(T.camera, camera)) { str_copy(T.camera, sizeof T.camera, camera); T.revision++; }
     T.fps = maxi(fps, 5);
     T.quality = quality;
     T.threads = clampf((float)threads, 1, 4);
-    T.preview = preview;
+    T.view_mode = view;
     mutex_unlock(&T.lock);
 }
 void tracker_rescan(void) { mutex_lock(&T.lock); T.rescan = true; mutex_unlock(&T.lock); }

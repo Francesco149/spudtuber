@@ -326,7 +326,7 @@ static void init(void) {
     platform_window_ready();
     platform_set_on_top(app.cfg.on_top);
     M.lips = lipsync_create();
-    tracker_configure(*M.cli_camera ? M.cli_camera : app.cfg.camera, app.cfg.track_fps, app.cfg.track_quality, app.cfg.track_threads, false);
+    tracker_configure(*M.cli_camera ? M.cli_camera : app.cfg.camera, app.cfg.track_fps, app.cfg.track_quality, app.cfg.track_threads, VIEW_NONE);
     tracker_start(asset_face, asset_face_size); // configured first, so a camera that is set to off is never opened
     app_scan_library();
     warudo_find(&app.warudo);
@@ -385,7 +385,8 @@ static void frame(void) {
     double t0 = now;
     if (M.act_count) run_script(now - M.started);
     if (app.load == LOAD_RUNNING && M.load_done) finish_load();
-    tracker_configure(*M.cli_camera ? M.cli_camera : app.cfg.camera, app.cfg.track_fps, app.cfg.track_quality, app.cfg.track_threads, app.panel && app.cfg.preview && !sapp_is_fullscreen());
+    tracker_configure(*M.cli_camera ? M.cli_camera : app.cfg.camera, app.cfg.track_fps, app.cfg.track_quality, app.cfg.track_threads,
+                      !app.panel || app.tab % 100 != TAB_FACE ? VIEW_NONE : app.cfg.preview ? VIEW_PICTURE : VIEW_POINTS);
     if (app.test_motion) demo_track(&app.track, now - M.bench_start);
     else if (!tracker_get(&app.track, NULL)) memset(&app.track, 0, sizeof app.track), app.track.head_rot = q_id();
     update_mic(now);

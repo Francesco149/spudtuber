@@ -329,13 +329,19 @@ static void tab_face() {
         if (ImGui::Selectable("Off", !strcmp(c.camera, "off"))) { str_copy(c.camera, sizeof c.camera, "off"); touched(true); }
         ImGui::EndCombo();
     }
-    if (c.preview && s.state >= TS_BLACK && app.preview.w) {
+    if (s.state >= TS_BLACK && app.preview.w) {
         float w = ImGui::GetContentRegionAvail().x, h = w * (float)app.preview.h / (float)app.preview.w;
         if (h > w * 0.75f) { w = w * 0.75f * w / h; h = ImGui::GetContentRegionAvail().x * 0.75f; }
         ImVec2 uv0(r.mirror ? 1.0f : 0.0f, 0), uv1(r.mirror ? 0.0f : 1.0f, 1);
+        ImVec2 at = ImGui::GetCursorScreenPos();
         if (g_prev_view.id) ImGui::Image(simgui_imtextureid(g_prev_view), ImVec2(w, h), uv0, uv1);
+        if (!c.preview && s.state != TS_TRACKING) { // an empty box would look broken
+            const char* t = s.state == TS_BLACK ? "The picture is black" : "No face in view";
+            ImVec2 ts = ImGui::CalcTextSize(t);
+            ImGui::GetWindowDrawList()->AddText(ImVec2(at.x + (w - ts.x) / 2, at.y + (h - ts.y) / 2), ImGui::GetColorU32(DIM), t);
+        }
     }
-    check("Show the camera picture here", &c.preview, "Only in this panel. It never leaves this computer and is never saved.");
+    check("Show the camera picture here", &c.preview, "Off: only the points found on your face. On: your camera picture behind them, in this panel alone. It never leaves this computer and is never saved.");
     if (ImGui::Button("This is me looking straight ahead  (C)", ImVec2(-1, 0)) && app.rig) { rig_calibrate(app.rig); app_notice(false, "Look straight ahead for a second"); }
     tip("Sets your neutral position. Done by itself when the camera first sees you.");
     check("Mirror", &r.mirror, "On: like a mirror, the avatar moves to the side you see yourself move to. Off: your left is the avatar's left.");

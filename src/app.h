@@ -12,6 +12,7 @@
 extern "C" {
 #endif
 
+enum { TAB_FACE = 1 };                       // of the panel's pages the only one the main loop needs to know
 typedef enum LoadState { LOAD_IDLE, LOAD_RUNNING } LoadState;
 typedef struct WarudoFind {                  // what was found on this computer
     bool present;
