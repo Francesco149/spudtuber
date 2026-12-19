@@ -97,6 +97,7 @@ layout(binding=1) uniform fs_params {
     vec4 eye;
     vec4 cam_right;
     vec4 cam_up;
+    vec4 inside;        // w > 0: faces seen from behind get this colour, the outline's, as it is not drawn; w - 1: how much of the base texture it takes on
 };
 layout(binding=1) uniform texture2D base_tex;
 layout(binding=1) uniform sampler base_smp;
@@ -127,6 +128,7 @@ layout(binding=4) uniform texture2D matcap_tex;
 void main() {
     vec4 base = texture(sampler2D(base_tex, base_smp), v_uv) * base_color;
     float alpha = cut_alpha(base.a);
+    if (inside.w > 0.5 && !gl_FrontFacing) { frag = vec4(inside.rgb * mix(vec3(1.0), base.rgb, inside.w - 1.0), 1.0); return; }
     vec3 n = normalize(v_nrm) * (gl_FrontFacing ? 1.0 : -1.0);
     vec3 v = normalize(eye.xyz - v_pos);
     vec3 shaded = (flags.y > 0.5 ? texture(sampler2D(shade_tex, base_smp), v_uv).rgb * base_color.rgb : base.rgb) * shade_color.rgb;
@@ -152,6 +154,7 @@ void main() {
 void main() { // for very weak GPUs: one texture, two tones
     vec4 base = texture(sampler2D(base_tex, base_smp), v_uv) * base_color;
     float alpha = cut_alpha(base.a);
+    if (inside.w > 0.5 && !gl_FrontFacing) { frag = vec4(inside.rgb * mix(vec3(1.0), base.rgb, inside.w - 1.0), 1.0); return; }
     vec3 n = v_nrm * (gl_FrontFacing ? 1.0 : -1.0);
     float lit = clamp((dot(n, light_dir.xyz) * 0.5 + 0.5 - shade.x) / max(shade.y, 0.02) + 0.5, 0.0, 1.0);
     vec3 tone = mix(mix(vec3(1.0), shade_color.rgb, shade_color.w), vec3(1.0), lit) * light_color.rgb + ambient.rgb;

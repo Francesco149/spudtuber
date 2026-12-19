@@ -400,8 +400,13 @@ void render_scene(const Pose* pose, const RenderCamera* cam, const RenderSetting
                 b.views[VIEW_bone_tex] = R.v_bones;
                 b.views[VIEW_base_tex] = tex_view(a->tex_base);
                 float cutoff = a->alpha_mode == AV_CUTOUT ? a->cutoff : -1.0f;
-                if (a->outline_width > 0 && s->outlines && a->alpha_mode != AV_BLEND) {
-                    ol_params_t op = {.color = a->outline_color, .light = v4_of(v3_add(v3_mul(lc, 0.5f), v3_add(amb, v3(0.1f, 0.1f, 0.1f))), 1), .cut = {cutoff, a->tex_outline_mask > 0, 0, 0}};
+                bool lined = a->outline_width > 0 && a->alpha_mode != AV_BLEND;
+                vec3 line_light = v3_add(v3_mul(lc, 0.5f), v3_add(amb, v3(0.1f, 0.1f, 0.1f)));
+                // An outline is also what one sees inside a hat or a sleeve, whose one-sided surface has no inside of its own.
+                // Without outlines the surface draws its back in that colour, or the inside would be a hole.
+                bool fill = lined && !s->outlines && a->cull == AV_CULL_BACK && a->tex_outline_mask <= 0;
+                if (lined && s->outlines) {
+                    ol_params_t op = {.color = a->outline_color, .light = v4_of(line_light, 1), .cut = {cutoff, a->tex_outline_mask > 0, 0, 0}};
                     b.views[VIEW_mask_tex] = tex_view(a->tex_outline_mask - 1);
                     vs.outline = (vec4){a->outline_width * s->outline_scale, px * 0.6f, 0, 0};
                     sg_apply_pipeline(outline_pipeline(a->cull));
@@ -422,8 +427,9 @@ void render_scene(const Pose* pose, const RenderCamera* cam, const RenderSetting
                                   .shade = {a->shade_border, a->shade_softness, matcap ? a->matcap_strength : 0, cutoff},
                                   .flags = {a->unlit, a->tex_shade >= 0, a->alpha_mode != AV_OPAQUE, a->alpha_mode == AV_CUTOUT && R.msaa > 1},
                                   .light_dir = v4_of(ld, 0), .light_color = v4_of(lc, 1), .ambient = v4_of(amb, 1), .eye = v4_of(cam->eye, 1),
-                                  .cam_right = v4_of(right, 0), .cam_up = v4_of(up, 0)};
-                sg_apply_pipeline(scene_pipeline(s->lite, a->cull, a->alpha_mode, a->zwrite));
+                                  .cam_right = v4_of(right, 0), .cam_up = v4_of(up, 0),
+                                  .inside = v4_of(v3_scale(v3(a->outline_color.x, a->outline_color.y, a->outline_color.z), line_light), fill ? 1 + clamp01(a->outline_color.w) : 0)};
+                sg_apply_pipeline(scene_pipeline(s->lite, fill ? AV_CULL_NONE : a->cull, a->alpha_mode, a->zwrite));
                 sg_apply_bindings(&b);
                 sg_apply_uniforms(UB_vs_params, &SG_RANGE(vs));
                 sg_apply_uniforms(UB_fs_params, &SG_RANGE(fs));
