@@ -31,7 +31,7 @@ set_source_files_properties(${IMGUI} src/sokol.c src/sokol_imgui.cpp PROPERTIES 
 if(WIN32)
   target_sources(spudtuber PRIVATE src/platform_win.cpp src/win_camera.cpp src/win_audio.cpp src/win_share.cpp src/app.rc)
   target_compile_definitions(spudtuber PRIVATE SOKOL_D3D11 UNICODE _UNICODE _WIN32_WINNT=0x0601 WINVER=0x0601 NOMINMAX)
-  target_link_libraries(spudtuber PRIVATE d3d11 dxgi ole32 oleaut32 user32 gdi32 shell32 comdlg32 advapi32 psapi dwmapi winmm uuid)
+  target_link_libraries(spudtuber PRIVATE d3d11 dxgi ole32 oleaut32 user32 gdi32 shell32 comdlg32 advapi32 psapi winmm uuid strmiids quartz)
   target_link_options(spudtuber PRIVATE -static -Wl,--subsystem,windows $<$<CONFIG:Release>:-s>)
 elseif(APPLE)
   target_sources(spudtuber PRIVATE src/platform_mac.m)

@@ -57,8 +57,6 @@ bool platform_copy_file(const char* from, const char* to) {
 }
 void platform_window_ready(void) {}
 void platform_set_on_top(bool on) { NSWindow* w = (__bridge NSWindow*)sapp_macos_get_window(); w.level = on ? NSFloatingWindowLevel : NSNormalWindowLevel; }
-bool platform_set_transparent(bool on) { return !on; }
-bool platform_can_be_transparent(void) { return false; }
 const char* platform_system_font(void) { const char* f = "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc"; return file_exists(f) ? f : NULL; }
 const char* platform_gpu_name(void) {
     static char n[128];
@@ -93,8 +91,7 @@ void* mic_open(const char* name, MicCallback cb, void* user, char* err, size_t n
 bool mic_alive(void* m) { (void)m; return false; }
 void mic_close(void* m) { (void)m; }
 SharedOutput* shared_output_create(const char* name, int w, int h) { (void)name; (void)w; (void)h; return NULL; }
-const void* shared_output_texture(SharedOutput* s) { (void)s; return NULL; }
-void shared_output_publish(SharedOutput* s) { (void)s; }
+void shared_output_publish(SharedOutput* s, const void* t) { (void)s; (void)t; }
 void shared_output_destroy(SharedOutput* s) { (void)s; }
 int cam_list(CamDevice* out, int cap) { (void)out; (void)cap; return 0; }
 void* cam_open(const CamDevice* d, int fps, char* err, size_t n, char* info, size_t in) { (void)d; (void)fps; (void)info; (void)in; str_format(err, n, "cameras are not supported on macOS yet"); return NULL; }

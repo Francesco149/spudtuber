@@ -17,6 +17,7 @@ void bone_rows(int i, out vec4 r0, out vec4 r1, out vec4 r2) {
     r2 = texelFetch(sampler2D(bone_tex, bone_smp), p + ivec2(2, 0), 0);
 }
 void skin(vec3 pos, vec3 nrm, ivec4 joint, vec4 weight, int base, out vec3 wpos, out vec3 wnrm) {
+    if (base < 0) { wpos = pos; wnrm = nrm; return; } // already in world space (simulated cloth)
     vec4 a0, a1, a2, b0, b1, b2, c0, c1, c2, d0, d1, d2;
     bone_rows(base + joint.x, a0, a1, a2);
     bone_rows(base + joint.y, b0, b1, b2);
@@ -35,7 +36,7 @@ void skin(vec3 pos, vec3 nrm, ivec4 joint, vec4 weight, int base, out vec3 wpos,
 @include_block skin
 layout(binding=0) uniform vs_params {
     mat4 view_proj;
-    vec4 eye_base;      // xyz camera position, w first bone
+    vec4 eye_base;      // xyz camera position, w first bone, -1 = no skinning
     vec4 uv_st;
     vec4 outline;       // x width in metres, y screen-space widening per metre of distance, zw unused
 };

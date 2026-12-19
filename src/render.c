@@ -35,7 +35,7 @@ static struct {
     sg_image bg; sg_view v_bg; int bg_w, bg_h;
     sg_image bones; sg_view v_bones; int bone_rows;
     float* bone_data;
-    int w, h, msaa; bool has_bloom;
+    int w, h, msaa, msaa_max; bool has_bloom, soften;
     const Avatar* avatar;
     GpuMesh* meshes; GpuTexture* textures;
     DrawItem* items; int item_count;
@@ -49,6 +49,7 @@ static vec4 v4_of(vec3 v, float w) { vec4 r = {v.x, v.y, v.z, w}; return r; }
 
 void render_init(void) {
     sg_backend b = sg_query_backend();
+    R.msaa_max = sg_query_pixelformat(SG_PIXELFORMAT_SRGB8A8).msaa ? 8 : 1;
     R.sh_toon = sg_make_shader(toon_shader_desc(b));
     R.sh_lite = sg_make_shader(lite_shader_desc(b));
     R.sh_outline = sg_make_shader(outline_shader_desc(b));
@@ -80,24 +81,18 @@ static void destroy_scene_pipelines(void) {
     R.pip_bg.id = 0;
 }
 static void ensure_targets(int w, int h, int msaa, bool bloom) {
-    while (msaa > 1) { // not every GPU does every count for this format
-        sg_pixelformat_info f = sg_query_pixelformat(SG_PIXELFORMAT_SRGB8A8);
-        if (f.msaa && msaa <= 8) break;
-        msaa /= 2;
-    }
+    msaa = mini(msaa, R.msaa_max); // what this GPU turned out to do for this format
     if (w == R.w && h == R.h && msaa == R.msaa && bloom == R.has_bloom) return;
-    if (msaa != R.msaa) destroy_scene_pipelines();
     destroy_targets();
-    R.w = w; R.h = h; R.msaa = msaa; R.has_bloom = bloom;
-    R.color = sg_make_image(&(sg_image_desc){.usage.color_attachment = true, .width = w, .height = h, .pixel_format = SG_PIXELFORMAT_SRGB8A8, .sample_count = msaa});
-    if (sg_query_image_state(R.color) != SG_RESOURCESTATE_VALID && msaa > 1) { // the driver refused: step down
-        log_line("graphics: %dx multisampling is not available, trying %dx", msaa, msaa / 2);
+    for (;; msaa /= 2) {
+        R.color = sg_make_image(&(sg_image_desc){.usage.color_attachment = true, .width = w, .height = h, .pixel_format = SG_PIXELFORMAT_SRGB8A8, .sample_count = msaa});
+        if (msaa == 1 || sg_query_image_state(R.color) == SG_RESOURCESTATE_VALID) break;
+        log_line("graphics: %dx multisampling is not available", msaa);
         sg_destroy_image(R.color);
-        R.color.id = 0;
-        R.w = 0;
-        ensure_targets(w, h, msaa / 2, bloom);
-        return;
+        R.msaa_max = msaa / 2;
     }
+    if (msaa != R.msaa) destroy_scene_pipelines();
+    R.w = w; R.h = h; R.msaa = msaa; R.has_bloom = bloom;
     R.v_color = sg_make_view(&(sg_view_desc){.color_attachment.image = R.color});
     if (msaa > 1) {
         R.resolve = sg_make_image(&(sg_image_desc){.usage.resolve_attachment = true, .width = w, .height = h, .pixel_format = SG_PIXELFORMAT_SRGB8A8, .sample_count = 1});
@@ -239,7 +234,7 @@ void render_set_avatar(const Avatar* a, int max_texture) {
     }
     for (int i = 0; i < a->texture_count; i++) if (used[i]) upload_texture(&a->textures[i], &R.textures[i], max_texture);
     free(used);
-    int bones = 1, items = 0; // bone 0 is the identity, for simulated meshes
+    int bones = 0, items = 0;
     for (int i = 0; i < a->mesh_count; i++) {
         const AvMesh* m = &a->meshes[i];
         GpuMesh* g = &R.meshes[i];
@@ -339,8 +334,6 @@ static void deform(const Pose* pose) {
     }
 }
 static void upload_bones(const Pose* pose) {
-    mat4 id = m4_id();
-    put_bone(0, &id);
     for (int i = 0; i < R.avatar->mesh_count; i++) {
         const AvMesh* m = &R.avatar->meshes[i];
         int base = R.meshes[i].bone_base;
@@ -358,6 +351,7 @@ void render_scene(const Pose* pose, const RenderCamera* cam, const RenderSetting
     double t0 = time_now();
     int w = mini(maxi((int)(out_w * s->scale + 0.5f), 16), 8192), h = mini(maxi((int)(out_h * s->scale + 0.5f), 16), 8192);
     ensure_targets(w, h, maxi(s->msaa, 1), s->bloom);
+    R.soften = R.msaa == 1 && (s->fxaa || s->msaa > 1); // asked for smooth edges one way or the other
     R.stats = (RenderStats){.width = w, .height = h, .msaa = R.msaa};
     bool have = R.avatar && pose && pose->avatar == R.avatar;
     if (have) { deform(pose); upload_bones(pose); }
@@ -397,7 +391,7 @@ void render_scene(const Pose* pose, const RenderCamera* cam, const RenderSetting
                 const GpuMesh* g = &R.meshes[it->mesh];
                 if (!m->visible || (a->alpha_mode == AV_BLEND) != (pass_i == 1)) continue;
                 bool sim = pose->sim[it->mesh].active;
-                vs_params_t vs = {.view_proj = vp, .eye_base = v4_of(cam->eye, (float)(sim ? 0 : g->bone_base)), .uv_st = a->uv_st};
+                vs_params_t vs = {.view_proj = vp, .eye_base = v4_of(cam->eye, (float)(sim ? -1 : g->bone_base)), .uv_st = a->uv_st};
                 sg_bindings b = {.vertex_buffers = {[0] = g->deformed ? R.dyn : g->vb_dyn, [1] = g->vb_static}, .vertex_buffer_offsets[0] = g->deformed ? g->dyn_offset : 0,
                                  .index_buffer = g->ib, .samplers = {[SMP_bone_smp] = R.smp_point, [SMP_base_smp] = a->tex_base >= 0 && R.textures[a->tex_base].smp.id ? R.textures[a->tex_base].smp : R.smp_clamp}};
                 b.views[VIEW_bone_tex] = R.v_bones;
@@ -463,7 +457,7 @@ void render_composite(const RenderSettings* s, int format, bool premultiplied, b
         if (R.comp_format[i] == format) { pip = R.pip_comp[i]; break; }
     }
     comp_params_t p = {.adjust = {s->brightness, s->contrast, s->saturation, s->bloom ? s->bloom_strength : 0},
-                       .texel = {1.0f / (float)R.w, 1.0f / (float)R.h, s->fxaa && R.msaa == 1, checker}, .opts = {premultiplied, opaque, 12, 0}};
+                       .texel = {1.0f / (float)R.w, 1.0f / (float)R.h, R.soften, checker}, .opts = {premultiplied, opaque, 12, 0}};
     sg_apply_pipeline(pip);
     sg_apply_bindings(&(sg_bindings){.views = {[VIEW_src_tex] = R.v_scene, [VIEW_bloom_tex] = s->bloom ? R.v_bloom[0] : R.v_white}, .samplers[SMP_src_smp] = R.smp_clamp});
     sg_apply_uniforms(UB_comp_params, &SG_RANGE(p));
@@ -473,11 +467,12 @@ const RenderStats* render_stats(void) { return &R.stats; }
 
 // ---- extra outputs ----------------------------------------------------------------------------------
 struct RenderOutput { sg_image img; sg_view view; int w, h; };
-RenderOutput* render_output_create(int w, int h, const void* native) {
+const void* render_output_native(const RenderOutput* o) { return sg_query_backend() == SG_BACKEND_D3D11 ? sg_d3d11_query_image_info(o->img).tex2d : NULL; }
+RenderOutput* render_output_create(int w, int h) {
     RenderOutput* o = XNEW(RenderOutput);
     o->w = w;
     o->h = h;
-    o->img = sg_make_image(&(sg_image_desc){.usage.color_attachment = true, .width = w, .height = h, .pixel_format = SG_PIXELFORMAT_BGRA8, .sample_count = 1, .d3d11_texture = native, .label = "output"});
+    o->img = sg_make_image(&(sg_image_desc){.usage.color_attachment = true, .width = w, .height = h, .pixel_format = SG_PIXELFORMAT_BGRA8, .sample_count = 1, .label = "output"});
     o->view = sg_make_view(&(sg_view_desc){.color_attachment.image = o->img});
     if (sg_query_view_state(o->view) != SG_RESOURCESTATE_VALID) { render_output_destroy(o); return NULL; }
     return o;

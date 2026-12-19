@@ -39,9 +39,10 @@ void render_composite(const RenderSettings* s, int pixel_format, bool premultipl
 const RenderStats* render_stats(void);
 const char* render_gpu_name(void);
 
-// a second copy of the output in a BGRA8 texture (for OBS, screenshots). native: an existing D3D11 texture or NULL
+// a second copy of the output in a BGRA8 texture (for OBS, screenshots)
 typedef struct RenderOutput RenderOutput;
-RenderOutput* render_output_create(int w, int h, const void* native_texture);
+RenderOutput* render_output_create(int w, int h);
+const void* render_output_native(const RenderOutput* o);     // the ID3D11Texture2D, NULL elsewhere
 void render_output_draw(RenderOutput* o, const RenderSettings* s, bool premultiplied, bool opaque);
 bool render_output_read(RenderOutput* o, uint8_t* bgra);    // after sg_commit; slow, for screenshots and tests
 void render_output_destroy(RenderOutput* o);

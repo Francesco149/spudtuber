@@ -20,7 +20,12 @@ if "BC1_SRGBA" not in g:
     dup(r"^        case SG_PIXELFORMAT_BC1_RGBA: +return MTL.*$", "        case SG_PIXELFORMAT_BC1_SRGBA:              return MTLPixelFormatBC1_RGBA_sRGB;")
     dup(r"^        case SG_PIXELFORMAT_BC1_RGBA: +return WGPU.*$", "        case SG_PIXELFORMAT_BC1_SRGBA:      return WGPUTextureFormat_BC1RGBAUnormSrgb;")
     dup(r"^        case SG_PIXELFORMAT_BC1_RGBA: +return VK_.*$", "        case SG_PIXELFORMAT_BC1_SRGBA:      return VK_FORMAT_BC1_RGBA_SRGB_BLOCK;")
-    (root / "sokol_gfx.h").write_text(g)
+if "spudtuber: D3D10.0" not in g:
+    # 3. the standard sample pattern needs feature level 10.1; below that only quality 0 exists
+    g, n = re.subn(r"\(UINT\)D3D11_STANDARD_MULTISAMPLE_PATTERN|D3D11_STANDARD_MULTISAMPLE_PATTERN",
+                   "(_sg_d3d11_GetFeatureLevel(_sg.d3d11.dev) >= D3D_FEATURE_LEVEL_10_1 ? (UINT)D3D11_STANDARD_MULTISAMPLE_PATTERN : 0) /* spudtuber: D3D10.0 */", g)
+    assert n, "multisample pattern"
+(root / "sokol_gfx.h").write_text(g)
 a = (root / "sokol_app.h").read_text()
 start = a.index("_SOKOL_PRIVATE HRESULT _sapp_d3d11_create_device(UINT extra_device_flags) {")
 end = a.index("\n}\n", start) + 3

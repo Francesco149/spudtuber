@@ -496,10 +496,6 @@ static void tab_stream() {
 #endif
     ImGui::SeparatorText("Window");
     if (check("Stay on top", &c.on_top)) platform_set_on_top(c.on_top);
-    if (platform_can_be_transparent() && check("Float on the desktop", &c.transparent_window, "No frame and no background: only the avatar. Tab brings this panel back, drag the avatar with the middle mouse button.")) {
-        if (!platform_set_transparent(c.transparent_window)) c.transparent_window = false;
-        else if (c.transparent_window) c.render.bg_type = BG_TRANSPARENT;
-    }
     if (ImGui::Button("Save a picture  (F12)", ImVec2(-1, 0))) app_screenshot();
 }
 static void tab_speed() {

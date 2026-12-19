@@ -35,9 +35,8 @@ typedef struct Group {
     int* tris; int tri_count;
     MapEntry* map; vec3* rest_v;  // per render vertex: model-space rest
     vec3* rest_n; int *skin_src;  // per point: the render vertex whose skinning a fixed point uses
-    quat *frame0, *turn;          // per point
-    vec3 *nrm;
-    int* toward;                  // per point: neighbour that fixes the tangent
+    mat4* unskin;                 // per point: model space at rest -> that vertex's bind space
+    quat* turn;                   // per point: rotation from the rest shape
     // motion of the whole group
     vec3 center; quat rot; vec3 vel_smooth; vec3 up0;
     bool ready;
@@ -163,15 +162,38 @@ static mat4* skin_matrices(const AvMesh* m, const mat4* world) {
     for (int i = 0; i < m->joint_count; i++) s[i] = m4_mul(world[m->joints[i]], m->inv_bind[i]);
     return s;
 }
-static vec3 tri_normal(vec3 a, vec3 b, vec3 c) { return v3_cross(v3_sub(b, a), v3_sub(c, a)); } // clockwise, left-handed: outwards
-static quat point_frame(const Group* g, int i, const vec3* nrm, bool current) {
-    const Point* p = g->p;
-    int t = g->toward[i];
-    vec3 dir = t >= 0 ? (current ? v3_sub(p[t].x, p[i].x) : v3_sub(p[t].rest, p[i].rest)) : v3(0, 1, 0);
-    if (t >= 0 && t == p[i].parent) dir = v3_mul(dir, -1);
-    vec3 n = v3_norm(nrm[i]);
-    dir = v3_sub(dir, v3_mul(n, v3_dot(dir, n)));
-    return q_look(v3_len2(n) > 0.5f ? n : v3(0, 0, 1), v3_len2(dir) > 1e-16f ? v3_norm(dir) : v3(0, 1, 0));
+// How the neighbourhood of every free point has turned since rest: the rotation that best maps the rest offsets to its
+// neighbours onto the current ones (Mueller et al. 2016, "A robust method to extract the rotational part of
+// deformations"). Started from the last frame's answer it needs few rounds, and it does not care which way faces point.
+static void update_turns(Group* g) {
+    mat4* a = XNEW_N(mat4, g->n); // only the 3x3 part
+    for (int k = 0; k < g->link_count + g->bend_count; k++) {
+        const Link* l = k < g->link_count ? &g->links[k] : &g->bends[k - g->link_count];
+        vec3 d0 = v3_sub(g->p[l->b].rest, g->p[l->a].rest), d = v3_sub(g->p[l->b].x, g->p[l->a].x);
+        float w = 1 / maxf(v3_len2(d0), 1e-12f); // the same for both ends: turning both offsets round changes nothing
+        for (int e = 0; e < 2; e++) {
+            float* m = a[e ? l->b : l->a].m;
+            const float r0[3] = {d0.x * w, d0.y * w, d0.z * w}, c[3] = {d.x, d.y, d.z};
+            for (int col = 0; col < 3; col++) for (int row = 0; row < 3; row++) m[col * 4 + row] += c[row] * r0[col];
+        }
+    }
+    for (int i = 0; i < g->n; i++) {
+        if (g->p[i].fixed) { g->turn[i] = g->p[i].base_r; continue; }
+        quat q = g->turn[i];
+        const float* m = a[i].m;
+        vec3 a0 = v3(m[0], m[1], m[2]), a1 = v3(m[4], m[5], m[6]), a2 = v3(m[8], m[9], m[10]);
+        for (int it = 0; it < 6; it++) {
+            vec3 r0 = q_rot(q, v3(1, 0, 0)), r1 = q_rot(q, v3(0, 1, 0)), r2 = q_rot(q, v3(0, 0, 1));
+            vec3 w = v3_add(v3_cross(r0, a0), v3_add(v3_cross(r1, a1), v3_cross(r2, a2)));
+            float den = fabsf(v3_dot(r0, a0) + v3_dot(r1, a1) + v3_dot(r2, a2)) + 1e-9f;
+            w = v3_mul(w, 1 / den);
+            float ang = v3_len(w);
+            if (ang < 1e-4f) break;
+            q = q_norm(q_mul(q_axis_angle(w, minf(ang, 1.5f)), q));
+        }
+        g->turn[i] = q;
+    }
+    free(a);
 }
 static bool build_mesh(Group* g, const Avatar* a, const mat4* rest) {
     const AvCloth* c = g->c;
@@ -228,6 +250,10 @@ static bool build_mesh(Group* g, const Avatar* a, const mat4* rest) {
         float d = v3_len2(v3_sub(g->rest_v[i], g->p[cluster[i]].rest));
         if (d < near2[cluster[i]]) { near2[cluster[i]] = d; g->skin_src[cluster[i]] = i; }
     }
+    g->unskin = XNEW_N(mat4, g->n);
+    skin = skin_matrices(m, rest);
+    for (int k = 0; k < g->n; k++) g->unskin[k] = m4_inv_affine(m->joint_count ? blend_skin(m, &m->vertices[g->skin_src[k]], skin) : skin[0]);
+    free(skin);
     free(near2);
     free(sum);
     free(count);
@@ -281,19 +307,8 @@ static bool build_mesh(Group* g, const Avatar* a, const mat4* rest) {
     }
     for (int k = 0; k < g->link_count; k++) { Link* l = &g->links[k]; if (g->p[l->a].parent == l->b || g->p[l->b].parent == l->a) l->k = 1; }
     finish_points(g);
-    // frames: how each point is turned, from its normal and a neighbour
-    g->toward = XNEW_N(int, g->n);
-    g->nrm = XNEW_N(vec3, g->n);
-    g->frame0 = XNEW_N(quat, g->n);
     g->turn = XNEW_N(quat, g->n);
-    for (int i = 0; i < g->n; i++) g->toward[i] = g->p[i].parent;
-    for (int k = 0; k < g->link_count; k++) { int q = g->links[k].a, r = g->links[k].b; if (g->toward[q] < 0) g->toward[q] = r; if (g->toward[r] < 0) g->toward[r] = q; }
-    for (int t = 0; t < g->tri_count; t++) {
-        int* q = g->tris + t * 3;
-        vec3 n = tri_normal(g->p[q[0]].rest, g->p[q[1]].rest, g->p[q[2]].rest);
-        for (int k = 0; k < 3; k++) g->nrm[q[k]] = v3_add(g->nrm[q[k]], n);
-    }
-    for (int i = 0; i < g->n; i++) g->frame0[i] = point_frame(g, i, g->nrm, false);
+    for (int i = 0; i < g->n; i++) g->turn[i] = q_id();
     // render vertices follow their closest points
     g->map = XNEW_N(MapEntry, vn);
     for (int i = 0; i < vn; i++) {
@@ -302,7 +317,7 @@ static bool build_mesh(Group* g, const Avatar* a, const mat4* rest) {
         for (int k = 0; k < 4; k++) e->p[k] = -1;
         for (int k = 0; k < g->n; k++) {
             float q = v3_len2(v3_sub(g->p[k].rest, g->rest_v[i]));
-            if (q >= d[3] || v3_dot(v3_norm(g->nrm[k]), g->rest_n[i]) < -0.9f * (q > cell * cell)) continue;
+            if (q >= d[3]) continue;
             int s = 3;
             while (s > 0 && d[s - 1] > q) { d[s] = d[s - 1]; e->p[s] = e->p[s - 1]; s--; }
             d[s] = q;
@@ -365,7 +380,6 @@ ClothSim* cloth_create(const Avatar* a) {
             if (g->n < 2 && c->type != AV_CLOTH_BONE_SPRING) { free(g->p); continue; }
             if (g->n < 1) { free(g->p); continue; }
             s->points += g->n;
-            log_line("cloth %s: %d points, %d links", c->name, g->n, g->link_count + g->bend_count);
             s->n++;
         }
     }
@@ -383,8 +397,8 @@ void cloth_free(ClothSim* s) {
     if (!s) return;
     for (int i = 0; i < s->n; i++) {
         Group* g = &s->g[i];
-        free(g->p); free(g->links); free(g->bends); free(g->tris); free(g->map); free(g->rest_v); free(g->rest_n); free(g->skin_src);
-        free(g->frame0); free(g->turn); free(g->nrm); free(g->toward);
+        free(g->p); free(g->links); free(g->bends); free(g->tris); free(g->map); free(g->rest_v); free(g->rest_n); free(g->skin_src); free(g->unskin);
+        free(g->turn);
     }
     free(s->g); free(s->ca); free(s->cb); free(s->ca_prev); free(s->cb_prev); free(s->ra); free(s->rb);
     free(s);
@@ -601,13 +615,7 @@ static void write_bones(Group* g, Pose* pose, const ClothSettings* set) {
 static void write_mesh(Group* g, Pose* pose, const AvMesh* m, const mat4* skin, const ClothSettings* set, float scale) {
     MeshSim* out = &pose->sim[g->mesh];
     if (!out->pos) { out->pos = XNEW_N(vec3, m->vertex_count); out->nrm = XNEW_N(vec3, m->vertex_count); }
-    memset(g->nrm, 0, sizeof(vec3) * (size_t)g->n);
-    for (int t = 0; t < g->tri_count; t++) {
-        int* q = g->tris + t * 3;
-        vec3 n = tri_normal(g->p[q[0]].x, g->p[q[1]].x, g->p[q[2]].x);
-        for (int k = 0; k < 3; k++) g->nrm[q[k]] = v3_add(g->nrm[q[k]], n);
-    }
-    for (int i = 0; i < g->n; i++) g->turn[i] = g->p[i].fixed ? g->p[i].base_r : q_norm(q_mul(point_frame(g, i, g->nrm, true), q_conj(g->frame0[i])));
+    update_turns(g);
     float amount = clamp01(g->c->blend * set->amount);
     for (int i = 0; i < m->vertex_count; i++) {
         const MapEntry* e = &g->map[i];
@@ -706,10 +714,9 @@ void cloth_update(ClothSim* s, Pose* pose, const ClothSettings* set, float dt) {
             mat4* at = XNEW_N(mat4, g->n);
             for (int k = 0; k < g->n; k++) {
                 Point* p = &g->p[k];
-                const AvVertex* v = &m->vertices[g->skin_src[k]];
-                at[k] = m->joint_count ? blend_skin(m, v, skin) : skin[0];
+                at[k] = m4_mul(m->joint_count ? blend_skin(m, &m->vertices[g->skin_src[k]], skin) : skin[0], g->unskin[k]);
                 if (!p->fixed) continue;
-                p->base = m4_point(&at[k], v3_add(v->pos, v3_sub(p->rest, g->rest_v[g->skin_src[k]])));
+                p->base = m4_point(&at[k], p->rest);
                 m4_decompose(at[k], NULL, &p->base_r, NULL);
                 center = v3_add(center, p->base);
                 up = v3_add(up, q_rot(p->base_r, v3(0, 1, 0)));
@@ -720,10 +727,7 @@ void cloth_update(ClothSim* s, Pose* pose, const ClothSettings* set, float dt) {
                 if (p->fixed) continue;
                 p->base = v3_add(r->base, v3_mul(q_rot(r->base_r, v3_sub(p->rest, r->rest)), scale));
                 p->base_r = r->base_r;
-                if (c->anim_pose_ratio > 0) {
-                    const AvVertex* v = &m->vertices[g->skin_src[k]];
-                    p->base = v3_lerp(p->base, m4_point(&at[k], v->pos), c->anim_pose_ratio);
-                }
+                if (c->anim_pose_ratio > 0) p->base = v3_lerp(p->base, m4_point(&at[k], p->rest), c->anim_pose_ratio);
             }
             free(at);
         } else {
@@ -743,6 +747,7 @@ void cloth_update(ClothSim* s, Pose* pose, const ClothSettings* set, float dt) {
             g->rot = rot;
             g->vel_smooth = v3(0, 0, 0);
             g->up0 = q_rot(q_conj(rot), c->gravity_dir);
+            for (int k = 0; g->turn && k < g->n; k++) g->turn[k] = g->p[k].base_r;
             g->ready = true;
         }
         // The part of the body's motion the cloth does not feel (inertia below 1, speed limits, jitter) carries it along.

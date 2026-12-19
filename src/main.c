@@ -77,9 +77,11 @@ static void measure_avatar(void) {
     for (int i = 0; i < a->mesh_count; i++) {
         const AvMesh* m = &a->meshes[i];
         if (!m->visible) continue;
-        mat4 skin = m->joint_count ? m4_mul(app.pose->world[m->joints[0]], m->inv_bind[0]) : app.pose->world[m->node]; // at rest every joint gives the same place
         for (int v = 0; v < m->vertex_count; v += 3) {
-            float y = m4_point(&skin, m->vertices[v].pos).y;
+            const AvVertex* q = &m->vertices[v];
+            float y = m->joint_count ? 0 : m4_point(&app.pose->world[m->node], q->pos).y;
+            for (int k = 0; k < 4 && m->joint_count; k++)
+                if (q->weight[k] > 0) y += q->weight[k] * m4_point(&app.pose->world[m->joints[q->joint[k]]], m4_point(&m->inv_bind[q->joint[k]], q->pos)).y;
             top = maxf(top, y);
             low = minf(low, y);
         }
@@ -87,9 +89,9 @@ static void measure_avatar(void) {
     vec3 head = rig_focus(app.rig);
     if (top <= head.y) top = head.y * 1.15f + 0.05f;
     float crown = top - head.y;
-    app.frame_h = maxf(crown * 2.9f, 0.05f);                       // head and shoulders, whatever the proportions
-    app.home = v3(head.x, top - app.frame_h * 0.42f, head.z);
-    if (low < 1e8f && app.home.y - app.frame_h * 0.5f < low) app.home.y = low + app.frame_h * 0.5f; // no empty floor under a short avatar
+    float body = low < top ? top - low : crown * 4;
+    app.frame_h = maxf(minf(crown * 2.9f, body * 1.12f), 0.02f);      // head and shoulders, or all of a short avatar
+    app.home = v3(head.x, top + app.frame_h * 0.05f - app.frame_h * 0.5f, head.z);
 }
 static void apply_pending_scene(void) { // a Warudo camera, as an orbit around this avatar
     if (!M.have_pending) return;
@@ -219,14 +221,13 @@ static void update_share(int w, int h) {
         M.share_w = w;
         M.share_h = h;
         M.shared = shared_output_create("Spudtuber", w, h);
-        if (M.shared) M.share = render_output_create(w, h, shared_output_texture(M.shared));
+        if (M.shared) M.share = render_output_create(w, h);
         if (!M.share) { stop_sharing(); str_copy(app.share_message, sizeof app.share_message, "Sharing with OBS is not available on this system"); }
         else app.share_message[0] = 0;
     }
     app.sharing = M.share != NULL;
     if (!M.share) return;
     render_output_draw(M.share, &app.cfg.render, true, app.cfg.render.bg_type != BG_TRANSPARENT);
-    shared_output_publish(M.shared);
 }
 static void write_png(void* user, void* data, int size) { file_write((const char*)user, data, (size_t)size); }
 void app_screenshot(void) {
@@ -234,7 +235,7 @@ void app_screenshot(void) {
 }
 static void take_shot(int w, int h) { // draw now, read back after the commit
     if (!*M.shot_path) return;
-    M.shot_out = render_output_create(w, h, NULL);
+    M.shot_out = render_output_create(w, h);
     if (M.shot_out) render_output_draw(M.shot_out, &app.cfg.render, false, app.cfg.render.bg_type != BG_TRANSPARENT);
 }
 static void save_shot(int w, int h) {
@@ -309,9 +310,9 @@ static void init(void) {
     ui_init();
     platform_window_ready();
     platform_set_on_top(app.cfg.on_top);
-    if (app.cfg.transparent_window) platform_set_transparent(true);
     M.lips = lipsync_create();
-    tracker_start(asset_face, asset_face_size);
+    tracker_configure(*M.cli_camera ? M.cli_camera : app.cfg.camera, app.cfg.track_fps, app.cfg.track_quality, app.cfg.track_threads, false);
+    tracker_start(asset_face, asset_face_size); // configured first, so a camera that is set to off is never opened
     app_scan_library();
     warudo_find(&app.warudo);
     app.offer_warudo = app.warudo.present && app.warudo.scene_count > 0 && !app.cfg.warudo_asked && !M.temp_config;
@@ -372,10 +373,11 @@ static void frame(void) {
     if (!app.no_ui) ui_frame(w, h, dt);
     sg_begin_pass(&(sg_pass){.action.colors[0].load_action = SG_LOADACTION_DONTCARE, .swapchain = sglue_swapchain()});
     bool see_through = app.cfg.render.bg_type == BG_TRANSPARENT;
-    render_composite(&app.cfg.render, (int)sglue_swapchain().color_format, true, !see_through, see_through && app.panel && !app.cfg.transparent_window);
+    render_composite(&app.cfg.render, (int)sglue_swapchain().color_format, true, !see_through, see_through && app.panel);
     if (!app.no_ui) ui_draw();
     sg_end_pass();
     sg_commit();
+    if (M.share) shared_output_publish(M.shared, render_output_native(M.share));
     if (*M.shot_path) { save_shot(w, h); if (M.shot_frame < 0) sapp_request_quit(); }
     double work = (time_now() - t0) * 1000;
     M.work += work;

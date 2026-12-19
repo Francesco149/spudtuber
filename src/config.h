@@ -21,7 +21,6 @@ typedef struct Config {
     int track_threads;
     bool preview;            // show the camera picture in the panel
     bool spout;              // share the picture with OBS (Windows)
-    bool transparent_window; // no background, no frame, desktop shows through (Windows)
     bool on_top;
     bool hide_hint;          // the "press Tab" line
     bool warudo_asked;       // the import offer has been answered

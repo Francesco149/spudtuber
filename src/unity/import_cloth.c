@@ -285,6 +285,7 @@ static void magica2(Import* im, const Script* s, const Range* ranges) {
     c->root_rotation = F("rootRotation", 0.5);
     c->anim_pose_ratio = F("animationPoseRatio", 0);
     c->normal_axis = (int)u_int(&d, "normalAxis", 1);
+    c->radial_normals = u_int(&d, "normalAlignmentSetting.alignmentMode", 0) != 0;
 #undef F
 }
 static void vrm_spring(Import* im, const Script* s, const Range* ranges) {

@@ -10,7 +10,7 @@ static const Field fields[] = {
     STR("", "avatar", avatar), STR("", "camera", camera), STR("", "mic", mic), STR("", "background", background),
     {"", "quality", F_I, OFF(quality), 0, 0, 4}, {"", "fps", F_I, OFF(fps), 0, 10, 240},
     {"", "track_fps", F_I, OFF(track_fps), 0, 5, 60}, {"", "track_quality", F_I, OFF(track_quality), 0, 0, 2}, {"", "track_threads", F_I, OFF(track_threads), 0, 1, 4},
-    {"", "preview", F_B, OFF(preview), 0, 0, 0}, {"", "spout", F_B, OFF(spout), 0, 0, 0}, {"", "transparent_window", F_B, OFF(transparent_window), 0, 0, 0},
+    {"", "preview", F_B, OFF(preview), 0, 0, 0}, {"", "spout", F_B, OFF(spout), 0, 0, 0},
     {"", "on_top", F_B, OFF(on_top), 0, 0, 0}, {"", "hide_hint", F_B, OFF(hide_hint), 0, 0, 0}, {"", "warudo_asked", F_B, OFF(warudo_asked), 0, 0, 0},
     {"", "window_w", F_I, OFF(window_w), 0, 320, 7680}, {"", "window_h", F_I, OFF(window_h), 0, 240, 4320},
     {"view", "yaw", F_F, OFF(view.yaw), 0, -360, 360}, {"view", "pitch", F_F, OFF(view.pitch), 0, -89, 89}, {"view", "distance", F_F, OFF(view.distance), 0, 0.02f, 100},

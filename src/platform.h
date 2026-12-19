@@ -16,8 +16,6 @@ int platform_list_dir(const char* path, void (*each)(const char* name, bool dir,
 bool platform_copy_file(const char* from, const char* to);
 void platform_window_ready(void);                          // once, after the window exists
 void platform_set_on_top(bool on);
-bool platform_set_transparent(bool on);                    // false: not possible here
-bool platform_can_be_transparent(void);
 const char* platform_system_font(void);                    // a font with Japanese glyphs, or NULL
 const char* platform_gpu_name(void);
 float platform_cpu_percent(void);                          // of this process, 100 = one core
@@ -36,8 +34,7 @@ void mic_close(void* mic);
 // sharing the picture with other programs through Spout (Windows)
 typedef struct SharedOutput SharedOutput;
 SharedOutput* shared_output_create(const char* name, int w, int h); // NULL where it does not exist
-const void* shared_output_texture(SharedOutput* s);        // native BGRA8 texture to draw into
-void shared_output_publish(SharedOutput* s);               // after drawing
+void shared_output_publish(SharedOutput* s, const void* native_texture); // a BGRA8 texture of that size; after sg_commit
 void shared_output_destroy(SharedOutput* s);
 
 #ifdef __cplusplus
