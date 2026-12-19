@@ -1,6 +1,9 @@
 # Status
 
-2026-12-19: 0.1.3, Windows, the first public release. The owner tried it with a real webcam and their own avatar.
+2026-12-20: 0.1.4, Windows. 0.1.3 was the first public release; the owner uses it with a real webcam and their own avatar.
+
+0.1.4: head and eyelids stay calm while the face is turned far away (a lost face is held, nonsense is ignored, the near eye leads),
+*Blink smoothing* and *When turned away* as settings; the inside of a hat is solid without outlines too.
 
 0.1.3: how far loose legs trail behind is a setting, down to not at all.
 
@@ -18,6 +21,8 @@ had turned it off by misreading its tracker), camera picture off, resting poses 
   that clocks down.
 - Pendulums against MuJoCo: within 0.4% of the swing.
 - Eyes: 0.19 degrees of shake on a filmed face (0.1.0: 1.57; Warudo's way of smoothing: 0.56), a glance in 100 ms.
+- A face held 40 to 60 degrees away, on clips with webcam grain: the lids flip 0 to 0.5 times a second (0.1.3: 1 to 15), the head
+  no longer saws back and forth. A quick blink still closes fully, ahead and turned.
 - Resting poses on five avatars from 0.3 to 1.6 m, with skirt, coat, T-shirt and potato (pictures).
 - Hair under a hat: 0.2 vertices poke out on average in natural motion (0.1.1: 1.6; MagicaCloth's rules on the same bones: 0.3).
 - Cloth: no jitter at rest (under 0.002 mm a frame), finite and still again after violent motion at 20 to 144 fps.

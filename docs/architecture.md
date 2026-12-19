@@ -17,7 +17,7 @@ config.json <-> config.c <- warudo_scene.c
 | `rig.c` | tracking to pose. Works on a normalised skeleton, so bone orientation in the file does not matter. Neutral position, gains, body follow-through, foot IK, look-at, pendulums, idle motion, shape matching by name. Details below |
 | `pendulum.c` | n-link pendulum in joint angles, implicit springs |
 | `cloth.c` | position-based dynamics: bone chains, springs, mesh cloth on a thinned copy of the mesh, VRM springs. Strengths are per step at 90 Hz and converted to the real step |
-| `render.c`, `shaders/` | sokol_gfx; skinning from a bone texture, toon shading, outlines, bloom, FXAA, composite. Scene in linear light, premultiplied alpha |
+| `render.c`, `shaders/` | sokol_gfx; skinning from a bone texture, toon shading, outlines (also what fills the inside of one-sided clothes; without them the back faces take their colour), bloom, FXAA, composite. Scene in linear light, premultiplied alpha |
 | `track/` | MediaPipe's face landmarker on an own runtime (NEON, SSE2, AVX, AVX2). `NOTICE.md` there |
 | `unity/` | UMOD zip, UnityFS bundles, serialized files with type trees, meshes, textures, materials, cloth components. Reads only |
 | `lipsync.c` | band energies, a small network for a i u e o / none, adaptive gate. Trained by `tools/lips/train.py` |
@@ -33,6 +33,13 @@ config.json <-> config.c <- warudo_scene.c
 - **Steady eyes**: a follower that is slow for small errors, which are mostly the tracker's noise, and quick for large ones
   (`calm()`); it waits while the lids are closed. Lids and brows the same. `tests/track/eyes_test.c` measures it: a fifth of
   a degree of shake where a plain 0.06 s damper has half a degree, and a glance still arrives in 100 ms.
+- **Turned far away** (`believe()` in rig.c): near profile the tracker drops the face for a picture or two at a time and sometimes
+  reports one that points elsewhere, with a good score. A lost face is held for 0.7 s; a pose no head could have reached since
+  the last picture has to repeat itself for 0.1 s first. The far eye is a guess there, so both lids follow the near one, and head
+  and lids get slower the further the face points away (*When turned away*). The tracker itself asks the detector again in the
+  same picture, where MediaPipe waits for the next: half as many pictures without a face; with a face the results stay the same.
+- **Lids** are steadied before curve and gain (*Blink smoothing*): a gain of 5, as people need whose eyes never read as shut, turns
+  noise into whole blinks.
 - **Loose feet** (the default): the hips follow the head, the feet follow the hips a moment later (*Loose legs*; at 0% they never
   leave their place under the hips). Planted feet are the other
   mode: the hips then never go further than the legs reach.
