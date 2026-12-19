@@ -26,6 +26,7 @@ typedef struct TrackFrame {  // one tracking result, already in the app's space
     bool tracked;
     vec3 head_pos;           // metres from the camera, +x towards the person's right, +z towards the camera
     quat head_rot;
+    float doubt;             // 0..1: how unsure the tracker is that this is a face
     float shape[FS_COUNT];
     float vowel[5];          // a i u e o from the microphone, 0..1
     float voice;             // loudness 0..1
@@ -91,7 +92,8 @@ typedef struct RigSettings {
     bool clamp_shapes;
     ShapeCurve curve[FS_COUNT];
     float look_head, look_eyes; // 0..1: face the camera
-    float smooth_turn, smooth_move, smooth_shape, smooth_eyes; // seconds
+    float smooth_turn, smooth_move, smooth_shape, smooth_eyes, smooth_blink; // seconds
+    float steady;            // 0..2: how much calmer head and lids get while the face is turned away from the camera
     PoseSettings pose;
     float idle;              // 0..1 breathing and sway
     bool auto_blink;         // while no face is tracked

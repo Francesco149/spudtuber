@@ -25,7 +25,7 @@ static const Field fields[] = {
     {"motion", "eyes_together", F_B, OFF(rig.eyes_together), 0, 0, 0}, {"motion", "blink_together", F_B, OFF(rig.blink_together), 0, 0, 0}, {"motion", "limit_squint", F_B, OFF(rig.limit_squint), 0, 0, 0},
     {"motion", "blink_gain", F_F, OFF(rig.blink_gain), 0, 0, 10}, {"motion", "shape_gain", F_F, OFF(rig.shape_gain), 0, 0, 10}, {"motion", "clamp_shapes", F_B, OFF(rig.clamp_shapes), 0, 0, 0},
     {"motion", "look_head", F_F, OFF(rig.look_head), 0, 0, 1}, {"motion", "look_eyes", F_F, OFF(rig.look_eyes), 0, 0, 1},
-    {"motion", "smooth_turn", F_F, OFF(rig.smooth_turn), 0, 0, 2}, {"motion", "smooth_move", F_F, OFF(rig.smooth_move), 0, 0, 2}, {"motion", "smooth_shape", F_F, OFF(rig.smooth_shape), 0, 0, 2}, {"motion", "smooth_eyes", F_F, OFF(rig.smooth_eyes), 0, 0, 2},
+    {"motion", "smooth_turn", F_F, OFF(rig.smooth_turn), 0, 0, 2}, {"motion", "smooth_move", F_F, OFF(rig.smooth_move), 0, 0, 2}, {"motion", "smooth_shape", F_F, OFF(rig.smooth_shape), 0, 0, 2}, {"motion", "smooth_eyes", F_F, OFF(rig.smooth_eyes), 0, 0, 2}, {"motion", "smooth_blink", F_F, OFF(rig.smooth_blink), 0, 0, 2}, {"motion", "steady", F_F, OFF(rig.steady), 0, 0, 2},
     {"motion", "idle", F_F, OFF(rig.idle), 0, 0, 3}, {"motion", "auto_blink", F_B, OFF(rig.auto_blink), 0, 0, 0}, {"motion", "pendulum_amount", F_F, OFF(rig.pendulum_amount), 0, 0, 2},
     {"motion", "mouth_source", F_I, OFF(rig.mouth_source), 0, 0, 2}, {"motion", "mic_gain", F_F, OFF(rig.mic_gain), 0, 0, 10},
     {"motion", "position", F_V3, OFF(rig.position), 0, -100, 100}, {"motion", "turn", F_F, OFF(rig.turn), 0, -360, 360}, {"motion", "scale", F_F, OFF(rig.scale), 0, 0.01f, 100},

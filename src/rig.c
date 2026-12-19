@@ -74,7 +74,8 @@ void rig_settings_default(RigSettings* s) {
     s->curve[FS_BLINK_L] = s->curve[FS_BLINK_R] = (ShapeCurve){0.2f, 0.65f, 0, 1}; // half-open eyes rest at 0.1 to 0.2
     s->look_head = 0.5f;
     s->look_eyes = 0.3f;
-    s->smooth_turn = 0.06f; s->smooth_move = 0.07f; s->smooth_shape = 0.02f; s->smooth_eyes = 0.06f;
+    s->smooth_turn = 0.06f; s->smooth_move = 0.07f; s->smooth_shape = 0.02f; s->smooth_eyes = 0.06f; s->smooth_blink = 0.03f;
+    s->steady = 1;
     pose_preset(&s->pose, 0);
     s->idle = 0.6f;
     s->pendulum_amount = 0.5f;
@@ -182,6 +183,10 @@ struct Rig {
     vec3 pos, pos_vel; quat rot; float cur[FS_COUNT], cur_vel[FS_COUNT];
     vec2 look_h, look_h_vel, look_e, look_e_vel;
     vec2 eye[2], eye_vel[2];            // the tracked gaze, steadied
+    float lid[2], lid_vel[2];           // the lids as the tracker reads them, steadied
+    TrackFrame seen; bool has_seen;     // the last believable face, and for how long it has been gone
+    float gone, settle;                 // settle: 1 when a face comes back, then down to 0
+    quat odd; float odd_for;            // a face that does not fit the last one, and for how long it has looked like that
     vec3 trail, trail_vel;              // where the loose legs are, on their way after the body
     Pendulum pend[MAX_PENDULUMS];
     vec3 head_euler;
@@ -498,9 +503,52 @@ static float eye_stop(float v, float end) { // eases into the end of the eye's t
 // A follower that is slow for small errors, which are mostly noise, and quick for large ones, which never are.
 static float calm(float quiet, float err, float noise, float sure) { return lerpf(quiet, 1, clamp01((fabsf(err) - noise) / (sure - noise))); }
 
-void rig_update(Rig* r, const TrackFrame* t, const RigSettings* s, vec3 camera, float dt, Pose* p) {
+static float angle_between(quat a, quat b) { return 2 * acosf(clampf(fabsf(q_dot(a, b)), 0, 1)) * RAD2DEG; }
+// Near profile the tracker loses the face for a picture or two at a time, and now and then finds one that points
+// somewhere else entirely. Keeps the last believable face through both, so that neither shows.
+static void believe(Rig* r, const TrackFrame* t, float dt, TrackFrame* out) {
+    const float HOLD = 0.7f, PROOF = 0.1f; // seconds
+    bool fits = t->tracked;
+    float turn = 0;
+    if (t->tracked && r->has_seen) {
+        turn = angle_between(t->head_rot, r->seen.head_rot);
+        fits = turn < 25 + 150 * minf(r->gone, 0.15f); // a head does not turn further than this between two pictures
+        if (!fits) {
+            r->odd_for = angle_between(t->head_rot, r->odd) < 12 ? r->odd_for + dt : 0;
+            r->odd = t->head_rot;
+            fits = r->odd_for >= PROOF;
+        }
+    }
+    r->settle = maxf(r->settle - dt / 0.3f, 0);
+    if (fits) {
+        if (r->gone > 0) r->settle = maxf(r->settle, clamp01(turn / 25)); // back, but somewhere else
+        r->seen = *t;
+        r->has_seen = true;
+        r->gone = r->odd_for = 0;
+    } else if (r->has_seen) r->gone += dt;
+    *out = *t;
+    out->tracked = r->has_seen && r->gone < HOLD;
+    if (!out->tracked) return;
+    out->head_pos = r->seen.head_pos;
+    out->head_rot = r->seen.head_rot;
+    out->doubt = r->seen.doubt;
+    memcpy(out->shape, r->seen.shape, sizeof out->shape);
+}
+
+void rig_update(Rig* r, const TrackFrame* tracked, const RigSettings* s, vec3 camera, float dt, Pose* p) {
     const Avatar* a = r->a;
     dt = clampf(dt, 0.0005f, 0.1f);
+    TrackFrame held;
+    const TrackFrame* t = &held;
+    believe(r, tracked, dt, &held);
+    // ---- how far the face is turned away from the camera, and which eye is the nearer one
+    float unsure = 0, side = 0;
+    if (t->tracked) {
+        vec3 to_cam = v3_norm(v3(-t->head_pos.x, -t->head_pos.y, maxf(-t->head_pos.z, 0.01f)));
+        float off = acosf(clampf(v3_dot(q_rot(t->head_rot, v3(0, 0, 1)), to_cam), -1, 1)) * RAD2DEG;
+        side = v3_dot(q_rot(t->head_rot, v3(1, 0, 0)), to_cam);
+        unsure = maxf(clamp01((off - 20) / 25), clamp01(t->doubt * 2)) * s->steady;
+    }
     r->clock += dt;
     float clock = (float)fmod(r->clock, 100000.0);
 
@@ -537,7 +585,13 @@ void rig_update(Rig* r, const TrackFrame* t, const RigSettings* s, vec3 camera, 
     if (!t->tracked) pos = v3(0, 0, 0);
     quat head = q_mul(q_euler(s->head_offset), q_euler(v3_scale(e, s->head_turn)));
     if (!t->tracked) head = q_id();
+    // turned far away, small movements are mostly the tracker's noise; a face that was gone comes back gently
     float st = t->tracked ? s->smooth_turn : 0.5f, sm = t->tracked ? s->smooth_move : 0.5f;
+    if (t->tracked) {
+        float back = 1 + 3 * r->settle * minf(s->steady, 1);
+        st *= back * (1 + unsure * 2.5f * (1 - clamp01((angle_between(r->rot, head) - 4) / 14)));
+        sm *= back * (1 + unsure);
+    }
     r->rot = q_slerp(r->rot, head, 1 - expf(-dt / maxf(st * 0.5f, 0.001f)));
     r->pos.x = smooth_damp(r->pos.x, pos.x, &r->pos_vel.x, sm, dt);
     r->pos.y = smooth_damp(r->pos.y, pos.y, &r->pos_vel.y, sm, dt);
@@ -547,11 +601,21 @@ void rig_update(Rig* r, const TrackFrame* t, const RigSettings* s, vec3 camera, 
     // ---- face shapes: curve, gains, limits
     float raw[FS_COUNT], now[FS_COUNT];
     for (int i = 0; i < FS_COUNT; i++) raw[i] = t->tracked ? t->shape[s->mirror ? other_side(i) : i] : 0;
-    { // the camera often reads the two lids a little apart in one and the same blink; only a clear wink stays one-sided
-        float l = raw[FS_BLINK_L], r2 = raw[FS_BLINK_R], apart = clamp01((fabsf(l - r2) - 0.25f) / 0.25f), m = (l + r2) * 0.5f;
-        raw[FS_BLINK_L] = lerpf(m, l, apart);
-        raw[FS_BLINK_R] = lerpf(m, r2, apart);
-    }
+    if (t->tracked) {
+        float lid[2] = {t->shape[FS_BLINK_L], t->shape[FS_BLINK_R]};
+        // turned away, the far eye is a guess: both lids follow the near one
+        float far_off = clamp01((fabsf(side) - 0.3f) / 0.25f);
+        int near_eye = side > 0;
+        lid[!near_eye] = lerpf(lid[!near_eye], lid[near_eye], far_off);
+        // the camera often reads the two lids a little apart in one and the same blink; only a clear wink stays one-sided
+        float apart = clamp01((fabsf(lid[0] - lid[1]) - 0.25f) / 0.25f), m = (lid[0] + lid[1]) * 0.5f;
+        for (int i = 0; i < 2; i++) { // steadied before curve and gain, which make the noise larger than a small blink
+            float to = lerpf(m, lid[i], apart), time = s->smooth_blink * (1 + unsure) / calm(0.12f, to - r->lid[i], 0.04f + 0.1f * unsure, 0.18f + 0.22f * unsure);
+            r->lid[i] = smooth_damp(r->lid[i], to, &r->lid_vel[i], time, dt);
+        }
+        raw[FS_BLINK_L] = clamp01(r->lid[s->mirror]);
+        raw[FS_BLINK_R] = clamp01(r->lid[!s->mirror]);
+    } else r->lid[0] = r->lid[1] = r->lid_vel[0] = r->lid_vel[1] = 0;
     for (int i = 0; i < FS_COUNT; i++) {
         const ShapeCurve* c = &s->curve[i];
         float k = c->in1 - c->in0, v = fabsf(k) > 1e-5f ? clamp01((raw[i] - c->in0) / k) : raw[i] >= c->in0;
@@ -620,7 +684,7 @@ void rig_update(Rig* r, const TrackFrame* t, const RigSettings* s, vec3 camera, 
         }
         if (s->eyes_together) { g[0].x = g[1].x = (g[0].x + g[1].x) * 0.5f; g[0].y = g[1].y = (g[0].y + g[1].y) * 0.5f; }
         // behind a closing lid the tracker guesses, mostly "down": wait until the eye is open again
-        float shut = clamp01((maxf(t->shape[FS_BLINK_L], t->shape[FS_BLINK_R]) - 0.35f) / 0.3f);
+        float shut = clamp01((maxf(r->lid[0], r->lid[1]) - 0.35f) / 0.3f);
         for (int i = 0; i < 2; i++) {
             float dx = g[i].x - r->eye[i].x, dy = g[i].y - r->eye[i].y, time = s->smooth_eyes / calm(0.22f, sqrtf(dx * dx + dy * dy), 0.06f, 0.3f) / lerpf(1, 0.2f, shut);
             r->eye[i].x = smooth_damp(r->eye[i].x, g[i].x, &r->eye_vel[i].x, time, dt);

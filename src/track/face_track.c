@@ -433,16 +433,22 @@ const char* face_tracker_cpu(void) { return nn_kernels_pick()->name; }
 
 static bool process(FaceTracker* t, const NnCrop* image, double now, FaceResult* out) {
     double t0 = time_now();
-    if (!t->has_rect) {
+    const bool followed = t->has_rect;
+    if (!followed) {
         t->has_rect = detect(t, image, &t->rect);
         out->ms_detect = (float)ms_since(t0);
         if (!t->has_rect) return false;
         t0 = time_now();
     }
-    const Rect rect = t->rect;
+    Rect rect = t->rect;
     t->has_rect = false;
     if (!rect_ok(&rect)) return false;
     out->presence = find_landmarks(t, image, &rect, out->landmarks);
+    if (followed && !(out->presence > 0.5f)) { // MediaPipe looks again in the next picture; near profile that loses every other one
+        const double t1 = time_now();
+        if (detect(t, image, &rect) && rect_ok(&rect)) out->presence = find_landmarks(t, image, &rect, out->landmarks);
+        out->ms_detect = (float)ms_since(t1);
+    }
     if (!(out->presence > 0.5f)) {
         out->ms_landmarks = (float)ms_since(t0);
         return false;

@@ -353,6 +353,7 @@ static void tab_face() {
         meter(app.track.shape[FS_BLINK_L], ACCENT);
         meter(app.track.shape[FS_BLINK_R], ACCENT);
         check("Blink with both eyes", &r.blink_together, "Off lets you wink");
+        slider("Blink smoothing", &r.smooth_blink, 0, 0.2f, "%.2f s", "Raise this if the eyelids tremble. More is calmer but later, and very quick blinks no longer close fully.", 0.03f);
         slider("Expression", &r.shape_gain, 0.2f, 3, "x %.2f", "How strongly brows, cheeks and mouth follow yours", 1.2f);
         if (slider("Eye movement", &r.eye_move.x, 0, 2.5f, "x %.2f", "How far the eyes go when yours look around", 1)) r.eye_move.y = r.eye_move.x;
         slider("Eye smoothing", &r.smooth_eyes, 0, 0.3f, "%.2f s", "More is calmer but later. Small trembling is always held back; quick glances go through.", 0.06f);
@@ -392,6 +393,7 @@ static void tab_motion() {
     if (section("Smoothing")) {
         slider("Turning##s", &r.smooth_turn, 0, 0.5f, "%.2f s", nullptr, 0.06f);
         slider("Moving##s", &r.smooth_move, 0, 0.5f, "%.2f s", nullptr, 0.07f);
+        percent("When turned away", &r.steady, 2, "Extra calm for head and eyelids while your face points away from the camera, where the tracking is least sure", 1);
     }
 }
 static void pendulum_editor(PendDef& d, int index) {

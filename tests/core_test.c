@@ -185,6 +185,54 @@ static void test_behaviour(const char* path) { // eyes, mirror, feet, arms
     }
     pose_free(p); avatar_free(a); free(c);
 }
+static void test_steady(const char* path) { // a tracker that loses a turned face, or finds nonsense, must not show
+    char err[200];
+    Avatar* a = avatar_load(path, err, sizeof err);
+    if (!a) return;
+    Config* c = XNEW(Config);
+    config_default(c);
+    RigSettings* s = &c->rig;
+    s->mirror = s->auto_blink = false;
+    s->idle = s->look_head = s->look_eyes = 0;
+    s->blink_gain = 5; // as some people need it: a small change of the tracker's value is the whole way
+    Rig* r = rig_create(a);
+    Pose* p = pose_create(a);
+    TrackFrame t = {.tracked = true, .head_rot = q_id(), .head_pos = {0, 0, -0.5f}}, none = {.head_rot = q_id()}, wild;
+    run_rig(r, &t, s, p, 2);
+    static const float lid[5] = {0.35f, 0.75f, 0.8f, 0.5f, 0.1f}; // a quick blink, five pictures
+    float shut = 0;
+    for (int i = 0; i < 5; i++) { t.shape[FS_BLINK_L] = t.shape[FS_BLINK_R] = lid[i]; run_rig(r, &t, s, p, 0.034f); shut = maxf(shut, rig_shapes(r)[FS_BLINK_L]); }
+    run_rig(r, &t, s, p, 0.3f);
+    CHECK(shut > 0.95f && rig_shapes(r)[FS_BLINK_L] < 0.05f, "a quick blink closes to %g and opens to %g", shut, rig_shapes(r)[FS_BLINK_L]);
+    t.head_rot = q_euler(v3(10, 48, 0));
+    t.shape[FS_BLINK_L] = t.shape[FS_BLINK_R] = 0.7f;
+    run_rig(r, &t, s, p, 2);
+    vec3 e = rig_head_euler(r);
+    CHECK(fabsf(e.y - 48) < 1 && rig_shapes(r)[FS_BLINK_L] > 0.95f, "turned to %g, lids at %g", e.y, rig_shapes(r)[FS_BLINK_L]);
+    wild = t;
+    wild.head_rot = q_euler(v3(-30, -20, 0));
+    wild.shape[FS_BLINK_L] = wild.shape[FS_BLINK_R] = 0;
+    float moved = 0, open = 0;
+    for (int i = 0; i < 90; i++) { // every third picture is lost, now and then one is nonsense
+        run_rig(r, i % 3 == 1 ? &none : i % 20 == 5 ? &wild : &t, s, p, 0.034f);
+        moved = maxf(moved, v3_len(v3_sub(rig_head_euler(r), e)));
+        open = maxf(open, 1 - rig_shapes(r)[FS_BLINK_L]);
+    }
+    CHECK(moved < 0.5f && open < 0.02f, "lost pictures move the head %g degrees and the lids %g", moved, open);
+    float lo = 1, hi = 0;
+    for (int i = 0; i < 120; i++) { // half closed, where the gain makes the most of the noise; the far eye says something else every time
+        t.shape[FS_BLINK_L] = 0.27f + rf(-0.03f, 0.03f);
+        t.shape[FS_BLINK_R] = rf(0, 0.8f);
+        run_rig(r, &t, s, p, 0.034f);
+        if (i > 30) { lo = minf(lo, rig_shapes(r)[FS_BLINK_L]); hi = maxf(hi, rig_shapes(r)[FS_BLINK_L]); }
+    }
+    CHECK(hi - lo < 0.3f, "lids tremble between %g and %g", lo, hi);
+    run_rig(r, &wild, s, p, 1); // it stays there: so it was true
+    CHECK(fabsf(rig_head_euler(r).y + 20) < 2, "followed to %g", rig_head_euler(r).y);
+    run_rig(r, &none, s, p, 5); // gone for good
+    CHECK(v3_len(rig_head_euler(r)) < 0.5f && rig_presence(r) < 0.05f, "nobody there, head at %g", rig_head_euler(r).y);
+    rig_free(r); pose_free(p); avatar_free(a); free(c);
+}
 static void test_legs(const char* path) { // loose legs trail, rigid ones never leave their place under the hips
     char err[200];
     Avatar* a = avatar_load(path, err, sizeof err);
@@ -287,7 +335,7 @@ static void fuzz_gltf(const char* path, double seconds) {
 }
 int main(int argc, char** argv) {
     const char* glb = argc > 1 ? argv[1] : "assets/spud.glb";
-    test_math(); test_json(); test_config(); test_pendulum(); test_motion(glb); test_behaviour(glb); test_legs(glb); test_pins(glb);
+    test_math(); test_json(); test_config(); test_pendulum(); test_motion(glb); test_behaviour(glb); test_steady(glb); test_legs(glb); test_pins(glb);
     fuzz_gltf(glb, argc > 2 ? atof(argv[2]) : 20);
     printf(failed ? "%d checks failed\n" : "all fine\n", failed);
     return failed != 0;

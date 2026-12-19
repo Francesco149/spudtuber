@@ -1,5 +1,6 @@
 // face_track.h - one face per video frame: 52 blendshapes, head pose and 478 landmarks, with the results of
-// MediaPipe's FaceLandmarker (Tasks API, video mode, one face, default options) and none of its dependencies.
+// MediaPipe's FaceLandmarker (Tasks API, video mode, one face, default options) and none of its dependencies. One
+// difference: a face that was lost is looked for again in the same picture, not only in the next.
 #pragma once
 #include "../base.h"
 

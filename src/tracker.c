@@ -71,6 +71,7 @@ static void publish(const FaceResult* r, double t, bool black) {
         quat q;
         m4_decompose(m, NULL, &q, NULL);
         f.head_rot = q_make(q.x, -q.y, -q.z, q.w);
+        f.doubt = clamp01(1 - r->presence);
         f.head_pos = v3(-m.m[12] * 0.01f, m.m[13] * 0.01f, m.m[14] * 0.01f);
         memcpy(f.shape, r->blendshapes, sizeof f.shape);
         f.tracked = isfinite(f.head_pos.x + f.head_pos.y + f.head_pos.z + f.head_rot.w);
@@ -227,6 +228,7 @@ bool tracker_get(TrackFrame* f, double* age) {
         f->tracked = T.frame.tracked && time_now() - T.frame_time < 1.0;
         f->head_pos = T.frame.head_pos;
         f->head_rot = T.frame.head_rot;
+        f->doubt = T.frame.doubt;
         memcpy(f->shape, T.frame.shape, sizeof f->shape);
         if (age) *age = time_now() - T.frame_time;
     }

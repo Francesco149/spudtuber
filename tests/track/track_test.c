@@ -182,7 +182,7 @@ static void same_everywhere(const uint8_t* blob, size_t size, const char* clip, 
                             rgb[(((size_t)f * (size_t)h + (size_t)y) * (size_t)w + (size_t)x) * 3 + (size_t)(bgr ? 2 - c : c)];
             face_tracker_process(t, px, w, h, stride, bpp, bgr, 1 + f / 30.0, &r);
             CHECK(r.detected == (f != GONE));
-            CHECK((r.ms_detect > 0) == (f == 0 || f == GONE + 1));
+            CHECK((r.ms_detect > 0) == (f == 0 || f == GONE || f == GONE + 1)); // a lost face is looked for in the same picture, then in every one
             r.ms_detect = r.ms_landmarks = r.ms_blendshapes = 0;
             if (v == 0) first[f] = r;
             else CHECK(!memcmp(&first[f], &r, sizeof r));
