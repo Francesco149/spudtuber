@@ -1,6 +1,6 @@
 // import_gltf.c - glTF 2.0 binary (.glb) and VRM 0.x / 1.0 avatars.
 // glTF is right-handed; the app is left-handed and faces +Z. VRM 0.x faces -Z, so its Z axis is mirrored; VRM 1.0 and
-// plain glTF face +Z, so X is. Mirroring one axis also turns glTF's counter-clockwise triangles into clockwise ones.
+// plain glTF face +Z, so X is. Triangles are turned around too: front faces are clockwise here, as in Unity.
 #include "avatar.h"
 #include "json.h"
 #define STBI_NO_HDR
@@ -451,7 +451,8 @@ static bool load_mesh(Ctx* c, int node, const Json* gn, const Json* gm, AvMesh* 
         s->count = n / 3 * 3;
         s->material = mi >= 0 && mi < a->material_count - 1 ? mi : a->material_count - 1;
         for (int i = 0; i < s->count; i++) {
-            uint32_t k = indexed ? read_u(&idx, i, 0) : (uint32_t)i;
+            int at_i = i % 3 == 1 ? i + 1 : i % 3 == 2 ? i - 1 : i;
+            uint32_t k = indexed ? read_u(&idx, at_i, 0) : (uint32_t)at_i;
             out->indices[idone++] = (uint32_t)base[p] + (k < (uint32_t)pos.count ? k : 0);
         }
     }

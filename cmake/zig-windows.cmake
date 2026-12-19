@@ -1,0 +1,10 @@
+# Cross-compiles for 64-bit Windows with zig as the only tool: cmake -G Ninja -B build/win -DCMAKE_TOOLCHAIN_FILE=cmake/zig-windows.cmake
+set(CMAKE_SYSTEM_NAME Windows)
+set(CMAKE_SYSTEM_PROCESSOR x86_64)
+find_program(ZIG zig REQUIRED)
+set(CMAKE_C_COMPILER ${ZIG} cc -target x86_64-windows-gnu)
+set(CMAKE_CXX_COMPILER ${ZIG} c++ -target x86_64-windows-gnu)
+set(CMAKE_RC_COMPILER ${CMAKE_CURRENT_LIST_DIR}/zig-rc.sh)
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+set(CMAKE_AR ${CMAKE_CURRENT_LIST_DIR}/zig-ar.sh)
+set(CMAKE_RANLIB ${CMAKE_CURRENT_LIST_DIR}/zig-ar.sh)
