@@ -5,7 +5,7 @@ The app looks for Warudo in your Steam libraries, reads its scene files and char
 | In Warudo | Here |
 |---|---|
 | Character (`.warudo`, `.vrm` in `Characters/`) | copied into `avatars/` and opened directly |
-| Cloth and colliders on the character (MagicaCloth 2, VRM spring bones, DynamicBone, PhysBones) | simulated by the app's own solver with the same settings |
+| Cloth and colliders on the character (MagicaCloth 2, VRM spring bones, DynamicBone, PhysBones) | simulated by the app's own solver with the same settings, pinned bones and switched-off colliders included |
 | Materials (Poiyomi, lilToon, MToon, Standard) | mapped to one toon material: textures, tint, shade, rim, matcap, emission, outline and its mask |
 | Tracker: blendshape curves, sensitivities, head and eye intensity, body rotation, camera | same meaning, **Face** and **Motion** pages |
 | Mirroring | Warudo's MediaPipe tracker already flips the picture, so its "off" is this app's *Mirror* on, and the other way round. With its other trackers the setting here stays as it is |

@@ -40,6 +40,17 @@ config.json <-> config.c <- warudo_scene.c
 - **Poses** belong to avatars: the open one's is in `config.json` under `pose` and `bone_offsets`, the others in `poses`.
 - **A changed default** needs a new `VERSION` in config.c and `since` on its field; otherwise old files keep the old default.
 
+## Swinging bones
+
+- What the avatar's maker painted on a bone counts: pinned bones follow the animation like a root does (the hair under a hat),
+  bones that are neither pinned nor free go along with their parent. Colliders on switched-off objects do nothing.
+  Bones a PhysBone or DynamicBone ignores are left out with everything below them.
+- A free bone hangs on the nearest pinned bone above it; its depth counts along the longest strand of the whole cloth.
+- A bone turns with the piece that leads to it, then half-way towards the piece that hangs on it.
+- Two kinds of movement with their own settings: the cloth component's node moving (the character goes somewhere) and the rest
+  (a turning head).
+- `tests/clip_test.c AVATAR MESH COVER` counts the vertices that come out from under a cover while the head moves.
+
 ## Testing without a person
 
 ```
@@ -55,7 +66,7 @@ SPUDTUBER_D3D=10 | warp           force a D3D10-class device or the software ras
 SPUD_TRACK_CPU=sse2 | avx         force older CPU kernels
 ```
 
-`tests/`: tracker against MediaPipe, steadiness of the eyes, importer against UnityPy plus fuzzing, lip sync on a .wav, physics, a Spout receiver.
+`tests/`: tracker against MediaPipe, steadiness of the eyes, hair through a hat, importer against UnityPy plus fuzzing, lip sync on a .wav, physics, a Spout receiver.
 
 ## Regenerating files
 
