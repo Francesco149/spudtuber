@@ -558,9 +558,9 @@ static void status_line() {
     switch (s.state) {
     case TS_OFF: dot(DIM); ImGui::TextUnformatted("Camera off"); break;
     case TS_OPENING: dot(WARN); ImGui::TextUnformatted("Opening the camera..."); break;
-    case TS_NO_CAMERA: dot(BAD); if (s.message[0] >= 'a' && s.message[0] <= 'z') s.message[0] -= 32; ImGui::TextWrapped("%s", s.message[0] ? s.message : "No camera"); break;
-    case TS_NO_PICTURE: dot(BAD); ImGui::TextWrapped("No picture: %s", s.message); break;
-    case TS_BLACK: dot(WARN); ImGui::TextWrapped("The picture is black. Is the camera covered or unplugged?"); break;
+    case TS_NO_CAMERA: dot(BAD); if (s.message[0] >= 'a' && s.message[0] <= 'z') s.message[0] -= 32; ImGui::TextUnformatted(s.message[0] ? s.message : "No camera"); break;
+    case TS_NO_PICTURE: dot(BAD); ImGui::Text("No picture: %s", s.message); break;
+    case TS_BLACK: dot(WARN); ImGui::TextUnformatted("The picture is black. Is the camera covered or unplugged?"); break;
     case TS_NO_FACE: dot(WARN); ImGui::TextUnformatted("No face in view"); break;
     case TS_TRACKING: dot(GOOD); ImGui::TextUnformatted(app.rig && !rig_is_calibrated(app.rig) ? "Got you! Look straight ahead..." : "Following your face"); break;
     }
@@ -613,7 +613,9 @@ void ui_frame(int w, int h, double dt) {
         ImGui::SetNextWindowPos(ImVec2(g_panel_x, 8));
         ImGui::SetNextWindowSize(ImVec2(pw, view.y - 16));
         ImGui::Begin("panel", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar);
+        ImGui::PushTextWrapPos(ImGui::GetWindowWidth() - 74 * g_scale);
         status_line();
+        ImGui::PopTextWrapPos();
         ImGui::SameLine(ImGui::GetWindowWidth() - 58 * g_scale);
         if (ImGui::SmallButton("Hide")) app.panel = false;
         tip("Tab shows and hides this panel");
