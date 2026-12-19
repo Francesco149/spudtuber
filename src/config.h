@@ -15,6 +15,7 @@ typedef struct Config {
     char mic[256];           // device name; empty = the default one; "off"
     char background[1024];   // image path
     int quality;             // 0 potato, 1 low, 2 medium, 3 high, 4 custom
+    bool quality_auto;       // nobody chose a preset yet: step down when the PC cannot keep up
     int fps;                 // frame limit
     int track_fps;           // face tracking rate limit
     int track_quality;       // 0..2, face_track.h

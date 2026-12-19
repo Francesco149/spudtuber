@@ -306,7 +306,7 @@ static void tab_face() {
     if (section("Tracking speed")) {
         int fps = c.track_fps;
         label("Pictures a second");
-        if (touched(ImGui::SliderInt("##tfps", &fps, 10, 60))) { c.track_fps = fps; c.quality = 4; }
+        if (touched(ImGui::SliderInt("##tfps", &fps, 10, 60))) c.track_fps = fps;
         label("CPU threads");
         touched(ImGui::SliderInt("##tth", &c.track_threads, 1, 4));
         slider("Smoothing", &r.smooth_shape, 0, 0.15f, "%.3f s", "More is calmer but later", 0.02f);
@@ -512,6 +512,7 @@ static void tab_speed() {
         tip(about[i]);
     }
     if (c.quality >= 0 && c.quality < 4) note(about[c.quality]);
+    if (c.quality_auto) note("Chosen for you. It steps down by itself if this PC cannot keep up.");
     char t[300];
     const RenderStats* s = render_stats();
     str_format(t, sizeof t, "%.0f frames a second, %.1f ms of work each\nCPU: %.0f%% of one core, memory: %.0f MB\nPicture: %d x %d, %d triangles\n%s", app.fps, app.frame_ms, app.cpu, (double)app.memory / 1048576.0, s->width, s->height, s->triangles, platform_gpu_name());
@@ -536,7 +537,7 @@ static void tab_speed() {
         if (choice("Largest texture", &ti, names, 5)) { r.max_texture = sizes[ti]; ch = true; app_load_avatar(c.avatar); }
         label("Jiggle steps");
         ch |= ImGui::SliderInt("##hz", &c.cloth.hz, 30, 120, "%d a second");
-        if (ch) { c.quality = 4; touched(true); }
+        if (ch) { c.quality = 4; c.quality_auto = false; touched(true); }
     }
     ImGui::Spacing();
     if (ImGui::Button(g_show_log ? "Hide messages" : "Show messages")) g_show_log = !g_show_log;

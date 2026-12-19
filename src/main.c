@@ -27,7 +27,7 @@ static struct {
     LipSync* lips; void* mic; double mic_retry;
     RenderOutput* share; SharedOutput* shared; int share_w, share_h;
     char bg_path[1024];
-    double last, next_frame, fps_t; int fps_n; double work;
+    double last, next_frame, fps_t, loaded_at; int slow; int fps_n; double work;
     int drag_button; bool shot_panel; FILE* film; int film_left;
     // command line
     char shot[1024]; int shot_frame, frame; double bench; double bench_start; char cli_avatar[1024], cli_scene[256], cli_camera[512], cli_config[1024]; bool temp_config; int w, h;
@@ -114,6 +114,7 @@ static void apply_pending_scene(void) { // a Warudo camera, as an orbit around t
 static void finish_load(void) {
     thread_join(&M.load_thread);
     app.load = LOAD_IDLE;
+    M.loaded_at = time_now();
     if (!M.loaded) {
         app_notice(true, "Could not open %s: %s", app.load_name, M.load_err);
         if (!app.avatar && *app.cfg.avatar) app_load_avatar("");
@@ -177,6 +178,7 @@ static void update_camera(void) {
 }
 void app_quality(int q) {
     int tex = app.cfg.render.max_texture;
+    app.cfg.quality_auto = false;
     config_apply_quality(&app.cfg, q);
     if (tex != app.cfg.render.max_texture && app.avatar) app_load_avatar(app.cfg.avatar); // textures are only kept on the GPU
     app_mark_dirty();
@@ -351,6 +353,20 @@ static void bench_tick(double dt, double work_ms) {
         if (!*M.shot) sapp_request_quit();
     }
 }
+static void watch_speed(double now) { // called twice a second
+    if (!app.cfg.quality_auto || app.cfg.quality < 1 || app.cfg.quality > 3 || app.load != LOAD_IDLE || !app.avatar || M.film) { M.slow = 0; return; }
+    if (now - M.loaded_at < 2) return;
+    bool none = str_ifind(platform_gpu_name(), "Basic Render") != NULL; // no graphics driver at all
+    M.slow = none || app.fps < (float)mini(app.cfg.fps, 60) * 0.75f ? M.slow + 1 : maxi(M.slow - 1, 0);
+    if (M.slow < (none ? 1 : 6)) return;
+    static const char* const names[] = {"Potato", "Low", "Medium"};
+    int q = none ? 0 : app.cfg.quality - 1;
+    log_line("only %.0f frames a second at preset %d", app.fps, app.cfg.quality);
+    app_quality(q);
+    app.cfg.quality_auto = true;
+    M.slow = 0;
+    app_notice(false, "Switched to the %s preset to keep it smooth. You can change it on the Speed page.", names[q]);
+}
 static void frame(void) {
     // The frame limit keeps its own timetable: on a 144 Hz display 60 is reached by waiting for two or three refreshes
     // in turn, not by rounding every frame the same way.
@@ -399,6 +415,7 @@ static void frame(void) {
         M.fps_n = 0;
         M.work = 0;
         M.fps_t = now;
+        watch_speed(now);
     }
     bench_tick(dt, work);
     if (M.dirty && now - M.dirty_at > 1 && !M.temp_config) { M.dirty = false; if (!config_save(&app.cfg, app.config_path)) log_line("cannot write %s", app.config_path); }
@@ -495,7 +512,7 @@ sapp_desc sokol_main(int argc, char* argv[]) {
     log_set_file(log_path);
     log_line("spudtuber " SPUD_VERSION ", %s", face_tracker_cpu());
     config_load(&app.cfg, *M.cli_config ? M.cli_config : app.config_path);
-    if (*quality) config_apply_quality(&app.cfg, atoi(quality));
+    if (*quality) { config_apply_quality(&app.cfg, atoi(quality)); app.cfg.quality_auto = false; }
     if (M.w < 64 || M.h < 64) { M.w = app.cfg.window_w; M.h = app.cfg.window_h; }
     return (sapp_desc){.init_cb = init, .frame_cb = frame, .cleanup_cb = cleanup, .event_cb = event, .width = M.w, .height = M.h, .depth_format = SAPP_PIXELFORMAT_NONE,
                        .sample_count = 1, .window_title = "Spudtuber", .high_dpi = true, .enable_dragndrop = true, .max_dropped_file_path_length = 4096,

@@ -8,7 +8,7 @@ typedef struct Field { const char *group, *name; FieldType type; int offset, cap
 #define STR(g, n, m) {g, n, F_S, OFF(m), (int)sizeof(((Config*)0)->m), 0, 0}
 static const Field fields[] = {
     STR("", "avatar", avatar), STR("", "camera", camera), STR("", "mic", mic), STR("", "background", background),
-    {"", "quality", F_I, OFF(quality), 0, 0, 4}, {"", "fps", F_I, OFF(fps), 0, 10, 240},
+    {"", "quality", F_I, OFF(quality), 0, 0, 4}, {"", "quality_auto", F_B, OFF(quality_auto), 0, 0, 0}, {"", "fps", F_I, OFF(fps), 0, 10, 240},
     {"", "track_fps", F_I, OFF(track_fps), 0, 5, 60}, {"", "track_quality", F_I, OFF(track_quality), 0, 0, 2}, {"", "track_threads", F_I, OFF(track_threads), 0, 1, 4},
     {"", "preview", F_B, OFF(preview), 0, 0, 0}, {"", "spout", F_B, OFF(spout), 0, 0, 0},
     {"", "on_top", F_B, OFF(on_top), 0, 0, 0}, {"", "hide_hint", F_B, OFF(hide_hint), 0, 0, 0}, {"", "warudo_asked", F_B, OFF(warudo_asked), 0, 0, 0},
@@ -65,6 +65,7 @@ void config_default(Config* c) {
     c->window_w = 1100;
     c->window_h = 760;
     config_apply_quality(c, 2);
+    c->quality_auto = true;
 }
 
 static float num_in(const Json* j, float def, float lo, float hi) {
