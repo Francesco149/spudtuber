@@ -448,6 +448,7 @@ static bool load_mesh(Ctx* c, int node, const Json* gn, const Json* gm, AvMesh* 
         int mi = json_int(pr, "material", -1), n = pos.count;
         bool indexed = accessor(c, json_int(pr, "indices", -1), &idx);
         if (indexed) n = idx.count;
+        else if (json_get(pr, "indices")) n = 0; // named but unreadable: counted as nothing above, too
         AvSubmesh* s = &out->submeshes[sub++];
         s->first = idone;
         s->count = n / 3 * 3;

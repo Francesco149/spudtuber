@@ -19,6 +19,7 @@ set(IMGUI third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp third_par
 set(APP src/main.c src/render.c src/ui.cpp src/warudo_scene.c src/assets.c src/sokol.c src/sokol_imgui.cpp)
 set_source_files_properties(src/track/nn_avx.c PROPERTIES COMPILE_OPTIONS "$<$<OR:$<BOOL:${WIN32}>,$<STREQUAL:${CMAKE_SYSTEM_PROCESSOR},x86_64>>:-mavx>")
 set_source_files_properties(src/track/nn_avx2.c PROPERTIES COMPILE_OPTIONS "$<$<OR:$<BOOL:${WIN32}>,$<STREQUAL:${CMAKE_SYSTEM_PROCESSOR},x86_64>>:-mavx2;-mfma>")
+set_source_files_properties(src/app.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_SOURCE_DIR}/assets/spud.ico;${CMAKE_SOURCE_DIR}/src/app.manifest")
 set_source_files_properties(src/assets.c PROPERTIES OBJECT_DEPENDS
   "${CMAKE_SOURCE_DIR}/assets/face.spud;${CMAKE_SOURCE_DIR}/assets/VarelaRound-Regular.ttf;${CMAKE_SOURCE_DIR}/assets/spud.glb" COMPILE_OPTIONS "-Wno-c23-extensions")
 

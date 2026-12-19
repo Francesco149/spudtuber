@@ -391,6 +391,11 @@ void rig_update(Rig* r, const TrackFrame* t, const RigSettings* s, vec3 camera, 
     // ---- face shapes: curve, gains, limits
     float raw[FS_COUNT], now[FS_COUNT];
     for (int i = 0; i < FS_COUNT; i++) raw[i] = t->tracked ? t->shape[s->mirror ? other_side(i) : i] : 0;
+    { // the camera often reads the two lids a little apart in one and the same blink; only a clear wink stays one-sided
+        float l = raw[FS_BLINK_L], r2 = raw[FS_BLINK_R], apart = clamp01((fabsf(l - r2) - 0.25f) / 0.25f), m = (l + r2) * 0.5f;
+        raw[FS_BLINK_L] = lerpf(m, l, apart);
+        raw[FS_BLINK_R] = lerpf(m, r2, apart);
+    }
     for (int i = 0; i < FS_COUNT; i++) {
         const ShapeCurve* c = &s->curve[i];
         float k = c->in1 - c->in0, v = fabsf(k) > 1e-5f ? clamp01((raw[i] - c->in0) / k) : raw[i] >= c->in0;

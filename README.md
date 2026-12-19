@@ -1,0 +1,74 @@
+<p align="center"><img src="assets/icon.png" width="160" alt="Spud"></p>
+
+# Spudtuber
+
+A small 3D VTuber app that runs on a potato. Your webcam moves your avatar's head, face and body; hair, clothes and
+everything else that should swing does. One 6 MB program, no installer, no account, no internet connection.
+
+- **Opens the avatars you have**: VRM 0.x and 1.0 (`.vrm`, `.glb`), and Warudo character mods (`.warudo`) with their
+  cloth physics.
+- **Brings a Warudo setup over in one click**: avatar, tracking curves, pendulum physics, pose, camera and light of a
+  scene. Warudo itself is not touched.
+- **Face tracking built in**: Google MediaPipe's face model on a tiny runtime written for this app. About 3 ms a frame on
+  one CPU core, no graphics card needed. Same 52 face shapes and head pose as MediaPipe.
+- **Lip sync** from the microphone, without calibration, alone or together with the camera.
+- **Jiggle**: bone and mesh cloth, soft springs, VRM spring bones, colliders, wind, and pendulums for loose arms and bouncy
+  eyes.
+- **Into OBS** with a see-through background, through Spout or plain Game Capture.
+- **Runs on weak PCs**: four presets from Potato to High; any graphics chip with Direct3D 10 (2008 on), or none at all.
+
+Windows 10 and 11, 64 bit. Linux and macOS are planned; the code already runs on macOS without camera and microphone.
+
+## Start
+
+1. Unpack the zip anywhere and run `spudtuber.exe`.
+2. Look at the camera for a second. Spud follows you.
+3. Drop your avatar on the window, or pick it on the **Avatar** page.
+
+`Tab` hides the panel. Drag turns the view, right drag moves it, the wheel zooms, `F` resets it. `C` sets your neutral
+position again. `1` to `9` switch expressions. `F11` is full screen, `F12` saves a picture.
+
+Everything lives in the program's folder: `config.json`, `avatars/` and a log. Copy the folder to another PC and it
+runs there the same way.
+
+### From Warudo
+
+If Warudo is installed, the app offers to bring a scene over at the first start; later it is on the Avatar page.
+What comes along and what does not: [docs/warudo.md](docs/warudo.md).
+
+### Into OBS
+
+Best: on the **OBS** page tick *Share with OBS*, and in OBS add a *Spout2 Capture* source (the free
+[obs-spout2 plugin](https://github.com/Off-World-Live/obs-spout2-plugin)). Without a plugin: a *Game Capture* of the window, with
+*Allow transparency* ticked when the background is set to Transparent.
+
+## How fast
+
+Measured with a 39,000 triangle avatar with 7 cloth parts, 1280x720, tracking 30 faces a second:
+
+| PC | Preset | Frames | CPU (of one core) | Memory |
+|---|---|---|---|---|
+| Laptop, i5-1335U, Iris Xe | Medium | 60 | about 50% | 210 MB |
+| Desktop, Ryzen 5900X, RTX 5060 | Medium | 60 | about 25% | 180 MB |
+| The laptop with its graphics chip switched off | Potato | 34 | all of it | 90 MB |
+
+## Privacy
+
+The app makes no network connections. Pictures and sound are measured on your computer and thrown away.
+
+## Building
+
+A single toolchain is enough: [zig](https://ziglang.org) 0.15 or newer (or clang 19+), CMake and Ninja.
+
+```
+cmake -G Ninja -B build/win -DCMAKE_TOOLCHAIN_FILE=cmake/zig-windows.cmake    # from macOS or Linux, for Windows
+cmake -G Ninja -B build/mac                                                   # native, development only
+ninja -C build/win
+```
+
+How it works inside: [docs/architecture.md](docs/architecture.md).
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). Third-party parts and the face model keep theirs: [THIRD_PARTY.md](THIRD_PARTY.md).
+Not affiliated with Warudo, Magica Soft, Google or the VRM Consortium.

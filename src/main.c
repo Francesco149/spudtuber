@@ -28,10 +28,10 @@ static struct {
     RenderOutput* share; SharedOutput* shared; int share_w, share_h;
     char bg_path[1024];
     double last, next_frame, fps_t; int fps_n; double work;
-    int drag_button; bool shot_panel;
+    int drag_button; bool shot_panel; FILE* film; int film_left;
     // command line
     char shot[1024]; int shot_frame, frame; double bench; double bench_start; char cli_avatar[1024], cli_scene[256], cli_camera[512], cli_config[1024]; bool temp_config; int w, h;
-    double b_track, b_cloth, b_render, b_total, b_worst; int b_n;
+    double soak_at, b_track, b_cloth, b_render, b_total, b_worst; int b_n;
     RenderOutput* shot_out; char shot_path[1100];
     WarudoScene pending_scene; bool have_pending;
     float demo_yaw;
@@ -234,13 +234,21 @@ void app_screenshot(void) {
     for (int i = 1; i < 1000; i++) { str_format(M.shot_path, sizeof M.shot_path, "%s/picture-%03d.png", app.data_dir, i); if (!file_exists(M.shot_path)) break; }
 }
 static void take_shot(int w, int h) { // draw now, read back after the commit
-    if (!*M.shot_path) return;
+    if (!*M.shot_path && !M.film) return;
     M.shot_out = render_output_create(w, h);
     if (M.shot_out) render_output_draw(M.shot_out, &app.cfg.render, false, app.cfg.render.bg_type != BG_TRANSPARENT, M.shot_panel ? ui_draw : NULL);
 }
 static void save_shot(int w, int h) {
     if (!M.shot_out) { M.shot_path[0] = 0; return; }
     uint8_t* px = (uint8_t*)xmalloc((size_t)(w * h * 4));
+    if (M.film) { // raw BGRA, one frame after the other
+        if (render_output_read(M.shot_out, px)) fwrite(px, 4, (size_t)(w * h), M.film);
+        if (--M.film_left <= 0) { fclose(M.film); M.film = NULL; sapp_request_quit(); }
+        free(px);
+        render_output_destroy(M.shot_out);
+        M.shot_out = NULL;
+        return;
+    }
     if (render_output_read(M.shot_out, px)) {
         for (int i = 0; i < w * h; i++) { uint8_t t = px[i * 4]; px[i * 4] = px[i * 4 + 2]; px[i * 4 + 2] = t; }
         stbi_write_png_to_func(write_png, M.shot_path, w, h, 4, px, w * 4);
@@ -330,6 +338,7 @@ static void bench_tick(double dt, double work_ms) {
     M.b_cloth += cloth_ms(app.cloth);
     M.b_render += render_stats()->ms_cpu;
     if (dt * 1000 > M.b_worst) M.b_worst = dt * 1000;
+    if (M.bench > 60 && now > M.soak_at) { log_line("soak %.0f s: %.0f MB, worst frame %.1f ms", now - M.bench_start, platform_memory() / 1048576.0, M.b_worst); M.soak_at = now + 30; M.b_worst = 0; }
     if (now - M.bench_start > M.bench) {
         TrackerStatus s;
         tracker_status(&s);
@@ -369,7 +378,7 @@ static void frame(void) {
     update_share(w, h);
     if (*M.shot && app.avatar && app.load == LOAD_IDLE && M.bench <= 0 && ++M.frame >= M.shot_frame) { str_copy(M.shot_path, sizeof M.shot_path, M.shot); M.shot[0] = 0; M.shot_frame = -1; }
     if (!app.no_ui) ui_frame(w, h, dt);
-    take_shot(w, h);
+    if (!M.film || (app.avatar && app.load == LOAD_IDLE)) take_shot(w, h);
     sg_begin_pass(&(sg_pass){.action.colors[0].load_action = SG_LOADACTION_DONTCARE, .swapchain = sglue_swapchain()});
     bool see_through = app.cfg.render.bg_type == BG_TRANSPARENT;
     render_composite(&app.cfg.render, (int)sglue_swapchain().color_format, true, !see_through, see_through && app.panel, app.no_ui ? 0 : ui_pan());
@@ -377,6 +386,7 @@ static void frame(void) {
     sg_end_pass();
     sg_commit();
     if (M.share) shared_output_publish(M.shared, render_output_native(M.share));
+    if (M.film && M.shot_out) save_shot(w, h);
     if (*M.shot_path) { save_shot(w, h); if (M.shot_frame < 0) sapp_request_quit(); }
     double work = (time_now() - t0) * 1000;
     M.work += work;
@@ -467,6 +477,7 @@ sapp_desc sokol_main(int argc, char* argv[]) {
         else if (!strcmp(a, "--config")) { str_copy(M.cli_config, sizeof M.cli_config, v); i++; }
         else if (!strcmp(a, "--data")) { str_copy(app.data_dir, sizeof app.data_dir, v); i++; }
         else if (!strcmp(a, "--shot")) { str_copy(M.shot, sizeof M.shot, v); M.temp_config = true; i++; }
+        else if (!strcmp(a, "--film")) { M.film = fopen(v, "wb"); M.temp_config = true; i++; } // --frames raw BGRA pictures into one file
         else if (!strcmp(a, "--frames")) { M.shot_frame = atoi(v); i++; }
         else if (!strcmp(a, "--bench")) { M.bench = atof(v); M.temp_config = true; i++; }
         else if (!strcmp(a, "--size")) { sscanf(v, "%dx%d", &M.w, &M.h); i++; }
@@ -476,6 +487,7 @@ sapp_desc sokol_main(int argc, char* argv[]) {
         else if (!strcmp(a, "--no-panel")) app.no_ui = true;
         else if (a[0] != '-') str_copy(M.cli_avatar, sizeof M.cli_avatar, a); // a file dropped on the program
     }
+    M.film_left = M.shot_frame;
     str_format(app.config_path, sizeof app.config_path, "%s/config.json", app.data_dir);
     str_format(app.avatars_dir, sizeof app.avatars_dir, "%s/avatars", app.data_dir);
     char log_path[1100];
