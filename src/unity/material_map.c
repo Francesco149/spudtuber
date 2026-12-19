@@ -30,6 +30,7 @@ static float num(const Props* p, const char* name, float missing) {
     if (pair_find(&p->floats, name, &v) || pair_find(&p->ints, name, &v)) return (float)u_float(&v, NULL, missing);
     return shader_prop(p, name, &v) ? (float)u_float(&v, "m_DefValue[0]", missing) : missing;
 }
+static int whole(const Props* p, const char* name, float missing) { return (int)clampf(num(p, name, missing), -1e6f, 1e6f); }
 static bool on(const Props* p, const char* name) { return num(p, name, 0) > 0.5f; }
 // Linear. Unity stores colours as the picker shows them (sRGB), except those the shader marks as HDR.
 static vec4 color(const Props* p, const char* name, vec4 missing) {
@@ -70,7 +71,7 @@ static bool keyword(const Props* p, const char* name) {
     return false;
 }
 static AvCull cull(const Props* p, const char* name) {
-    int c = (int)num(p, name, 2);
+    int c = whole(p, name, 2);
     return c == 0 ? AV_CULL_NONE : c == 1 ? AV_CULL_FRONT : AV_CULL_BACK;
 }
 static void base(Import* im, const Props* p, AvMaterial* m, const char* texture, const char* col) {
@@ -88,14 +89,14 @@ static float rim_power_from(float facing) { return clampf(logf(0.5f) / logf(clam
 
 static void poiyomi(Import* im, const Props* p, AvMaterial* m, MatExtra* x) {
     base(im, p, m, "_MainTex", "_Color");
-    int mode = (int)num(p, "_Mode", 0); // 0 opaque, 1 cutout, 9 blended with a cut, the rest blend
+    int mode = whole(p, "_Mode", 0); // 0 opaque, 1 cutout, 9 blended with a cut, the rest blend
     m->alpha_mode = mode == 0 ? AV_OPAQUE : mode == 1 ? AV_CUTOUT : AV_BLEND;
     m->cutoff = num(p, "_Cutoff", 0.5f);
     m->cull = cull(p, "_Cull");
     m->zwrite = num(p, "_ZWrite", 1) > 0.5f;
     m->tex_normal = tex(im, p, "_BumpMap");
     vec3 tint = rgb(m->base_color);
-    int shading = num(p, "_ShadingEnabled", 1) > 0.5f ? (int)num(p, "_LightingMode", 5) : 5;
+    int shading = num(p, "_ShadingEnabled", 1) > 0.5f ? whole(p, "_LightingMode", 5) : 5;
     m->shade_color = tint;
     switch (shading) {
     case 1: // layered shadow, the same model as lilToon's
@@ -164,7 +165,7 @@ static void poiyomi(Import* im, const Props* p, AvMaterial* m, MatExtra* x) {
 static void liltoon(Import* im, const Props* p, AvMaterial* m, MatExtra* x) {
     base(im, p, m, "_MainTex", "_Color");
     vec3 tint = rgb(m->base_color);
-    int multi = (int)num(p, "_TransparentMode", 0);
+    int multi = whole(p, "_TransparentMode", 0);
     m->alpha_mode = str_ifind(p->shader, "cutout") || multi == 1 ? AV_CUTOUT : str_ifind(p->shader, "trans") || multi >= 2 ? AV_BLEND : AV_OPAQUE;
     m->cutoff = num(p, "_Cutoff", 0.5f);
     m->cull = cull(p, "_Cull");
@@ -192,7 +193,7 @@ static void liltoon(Import* im, const Props* p, AvMaterial* m, MatExtra* x) {
     if (on(p, "_UseMatCap") && (m->tex_matcap = tex_sphere(im, p, "_MatCapTex")) >= 0) {
         vec4 c = color(p, "_MatCapColor", WHITE);
         float k = num(p, "_MatCapBlend", 1) * c.w * lum(rgb(c));
-        int how = (int)num(p, "_MatCapBlendMode", 1); // 0 replaces, 1 adds, 2 screens, 3 multiplies
+        int how = whole(p, "_MatCapBlendMode", 1); // 0 replaces, 1 adds, 2 screens, 3 multiplies
         m->matcap_strength = how == 3 ? 0 : how == 0 ? 0.5f * k : k;
         if (how == 3) log_line("material %s: its multiplied matcap is left out", m->name);
     }
@@ -213,7 +214,7 @@ static void mtoon(Import* im, const Props* p, AvMaterial* m) {
     emission(im, p, m, "_EmissionMap", 1);
     float shift, toony;
     if (v1) {
-        int mode = (int)num(p, "_AlphaMode", 0);
+        int mode = whole(p, "_AlphaMode", 0);
         m->alpha_mode = mode == 0 ? AV_OPAQUE : mode == 1 ? AV_CUTOUT : AV_BLEND;
         m->zwrite = mode < 2 || on(p, "_TransparentWithZWrite");
         m->cull = on(p, "_DoubleSided") ? AV_CULL_NONE : AV_CULL_BACK;
@@ -222,7 +223,7 @@ static void mtoon(Import* im, const Props* p, AvMaterial* m) {
         m->shade_border = (1 - shift) * 0.5f; // lit from -shift -/+ (1 - toony) on the plain -1..1 scale
         m->shade_softness = maxf(1 - toony, 0);
     } else {
-        int mode = (int)num(p, "_BlendMode", 0);
+        int mode = whole(p, "_BlendMode", 0);
         m->alpha_mode = mode == 0 ? AV_OPAQUE : mode == 1 ? AV_CUTOUT : AV_BLEND;
         m->zwrite = num(p, "_ZWrite", mode != 2) > 0.5f;
         m->cull = cull(p, "_CullMode");
@@ -237,7 +238,7 @@ static void mtoon(Import* im, const Props* p, AvMaterial* m) {
     m->rim_strength = lum(m->rim_color) > 0 ? 1.0f : 0;
     m->tex_matcap = tex_sphere(im, p, v1 ? "_MatcapTex" : "_SphereAdd");
     if (m->tex_matcap >= 0) m->matcap_strength = v1 ? lum(rgb(color(p, "_MatcapColor", WHITE))) : 1;
-    int how = (int)num(p, "_OutlineWidthMode", 0); // 0 none, 1 in the world, 2 on the screen
+    int how = whole(p, "_OutlineWidthMode", 0); // 0 none, 1 in the world, 2 on the screen
     if (how) {
         m->outline_width = num(p, "_OutlineWidth", 0) * (v1 ? 1 : 0.01f) * (how == 2 ? 0.5f : 1);
         m->outline_color = color(p, "_OutlineColor", BLACK);
@@ -257,7 +258,7 @@ static void common(Import* im, const Props* p, AvMaterial* m, bool lit) {
     for (int i = 0; i < ARRAY_LEN(COLORS) && !col; i++) if (pair_find(&p->colors, COLORS[i], &v)) col = COLORS[i];
     base(im, p, m, map, col ? col : "_Color");
     bool urp = has(p, "_Surface");
-    int mode = (int)num(p, "_Mode", 0), q = p->queue >= 0 ? p->queue : m->render_order;
+    int mode = whole(p, "_Mode", 0), q = p->queue >= 0 ? p->queue : m->render_order;
     if (urp) m->alpha_mode = on(p, "_Surface") ? AV_BLEND : on(p, "_AlphaClip") ? AV_CUTOUT : AV_OPAQUE;
     else if (has(p, "_Mode")) m->alpha_mode = mode == 0 ? AV_OPAQUE : mode == 1 ? AV_CUTOUT : AV_BLEND;
     else m->alpha_mode = keyword(p, "_ALPHABLEND_ON") || q > 2500 || str_ieq(p->type_tag, "Transparent") ? AV_BLEND

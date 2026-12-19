@@ -15,6 +15,11 @@ typedef struct Job {
     uint64_t at_off;
 } Job;
 
+typedef struct Packed { // what Unity's mesh compression unpacks to
+    float *pos, *nrm, *uv, *weight;
+    uint32_t *bone, *index;
+    int vertices, indices;
+} Packed;
 typedef struct Channel { const uint8_t* p; int stride, format, dim; } Channel; // p NULL: absent
 
 static const uint8_t FORMAT_SIZE[12] = {4, 2, 1, 1, 2, 2, 1, 1, 2, 2, 4, 4};
@@ -74,6 +79,90 @@ static bool find_channels(const Job* j, int vertex_count, Channel out[14]) {
     }
     return true;
 }
+
+// ---- compressed meshes: every attribute is a run of small integers of a fixed bit width -----------------
+static int packed_len(const UVal* mesh, const char* name) {
+    UVal v;
+    u_get(mesh, "m_CompressedMesh", &v);
+    u_get(&v, name, &v);
+    int64_t items = u_int(&v, "m_NumItems", 0), bits = u_int(&v, "m_BitSize", 0);
+    int bytes = u_len(&v, "m_Data");
+    // a width of 0 means "all the same" and needs no data, so the count needs a limit of its own
+    if (items <= 0 || items > 100000000 || bits < 0 || bits > 32 || (bits ? items > (int64_t)bytes * 8 / bits : items > 1 << 20)) return 0;
+    return (int)items;
+}
+static uint32_t* packed_ints(const UVal* mesh, const char* name, UVal* head, uint32_t* top) { // malloc'd, packed_len items
+    u_get(mesh, "m_CompressedMesh", head);
+    u_get(head, name, head);
+    int n = packed_len(mesh, name), bytes = 0, bits = (int)u_int(head, "m_BitSize", 0);
+    const uint8_t* d = u_bytes(head, "m_Data", 1, &bytes, NULL);
+    uint32_t* out = XNEW_N(uint32_t, n);
+    *top = bits >= 32 ? 0xFFFFFFFFu : (1u << bits) - 1;
+    uint64_t have = 0;
+    for (int i = 0, k = 0, at = 0; i < n && bits && d; i++) {
+        while (k < bits) { have |= (uint64_t)(at < bytes ? d[at] : 0) << k; at++; k += 8; }
+        out[i] = (uint32_t)have & *top;
+        have >>= bits;
+        k -= bits;
+    }
+    return out;
+}
+static float* packed_floats(const UVal* mesh, const char* name) {
+    UVal h;
+    uint32_t top, *v = packed_ints(mesh, name, &h, &top);
+    int n = packed_len(mesh, name);
+    float range = (float)u_float(&h, "m_Range", 0), start = (float)u_float(&h, "m_Start", 0), *out = XNEW_N(float, n);
+    for (int i = 0; i < n; i++) out[i] = top ? (float)((double)v[i] / top) * range + start : start;
+    free(v);
+    return out;
+}
+static bool unpack_mesh(Import* im, const UVal* m, Packed* k) {
+    int n = packed_len(m, "m_Vertices") / 3, uvs = packed_len(m, "m_UV"), nrms = packed_len(m, "m_Normals"), signs = packed_len(m, "m_NormalSigns");
+    int weights = packed_len(m, "m_Weights"), bones = packed_len(m, "m_BoneIndices");
+    UVal h;
+    uint32_t top;
+    if (!n || !import_spend(im, (size_t)n * 96)) return false;
+    k->vertices = n;
+    k->pos = packed_floats(m, "m_Vertices");
+    int64_t info = u_int(m, "m_CompressedMesh.m_UVInfo", 0); // 4 bits per set: present, number of values - 1
+    int dim = info ? (info & 4 ? 1 + (int)(info & 3) : 0) : 2;
+    if (dim >= 2 && uvs / dim >= n) {
+        float* f = packed_floats(m, "m_UV");
+        k->uv = XNEW_N(float, n * 2);
+        for (int i = 0; i < n; i++) { k->uv[i * 2] = f[i * dim]; k->uv[i * 2 + 1] = f[i * dim + 1]; }
+        free(f);
+    }
+    if (nrms / 2 >= n && signs >= n) { // x and y; z follows from the length, its sign is kept apart
+        float* f = packed_floats(m, "m_Normals");
+        uint32_t* s = packed_ints(m, "m_NormalSigns", &h, &top);
+        k->nrm = XNEW_N(float, n * 3);
+        for (int i = 0; i < n; i++) {
+            float x = f[i * 2], y = f[i * 2 + 1], z = sqrtf(maxf(1 - x * x - y * y, 0));
+            vec3 v = v3_norm(v3(x, y, s[i] ? z : -z));
+            memcpy(&k->nrm[i * 3], &v, 12);
+        }
+        free(f);
+        free(s);
+    }
+    if (weights && bones) { // out of 31; a vertex ends when its weights add up, the 4th is what remains
+        uint32_t *w = packed_ints(m, "m_Weights", &h, &top), *b = packed_ints(m, "m_BoneIndices", &h, &top), sum = 0;
+        k->weight = XNEW_N(float, n * 4);
+        k->bone = XNEW_N(uint32_t, n * 4);
+        for (int i = 0, v = 0, j = 0, at = 0; i < weights && v < n && at < bones; i++) {
+            k->weight[v * 4 + j] = (float)w[i] / 31.0f;
+            k->bone[v * 4 + j++] = b[at++];
+            sum += w[i];
+            if (sum < 31 && j == 3 && at < bones) { k->weight[v * 4 + 3] = (float)(31 - sum) / 31.0f; k->bone[v * 4 + 3] = b[at++]; sum = 31; }
+            if (sum >= 31) { v++; j = 0; sum = 0; }
+        }
+        free(w);
+        free(b);
+    }
+    k->indices = packed_len(m, "m_Triangles");
+    if (k->indices) k->index = packed_ints(m, "m_Triangles", &h, &top);
+    return true;
+}
+static Channel floats(const void* p, int format, int dim) { Channel c = {(const uint8_t*)p, dim * 4, format, dim}; return c; }
 
 static bool job_open(Import* im, Job* j, size_t budget) {
     j->mem.limit = budget;
@@ -157,11 +246,12 @@ static void compact_joints(AvMesh* m) {
     free(to);
 }
 
-static bool read_triangles(Import* im, const Job* j, AvMesh* m) {
+static bool read_triangles(Import* im, const Job* j, const Packed* k, AvMesh* m) {
     UVal subs, mats;
     int bytes = 0;
     const uint8_t* ib = u_bytes(&j->m, "m_IndexBuffer", 1, &bytes, NULL);
-    int wide = u_int(&j->m, "m_IndexFormat", 0) == 1 ? 4 : 2;
+    int stored = u_int(&j->m, "m_IndexFormat", 0) == 1 ? 4 : 2, wide = stored; // parts are placed in bytes of the stored width
+    if (k->index) { ib = (const uint8_t*)k->index; wide = 4; bytes = k->indices > INT32_MAX / 4 ? 0 : k->indices * 4; }
     u_get(&j->m, "m_SubMeshes", &subs);
     u_get(&j->r, "m_Materials", &mats);
     int ns = u_len(&subs, NULL), nm = u_len(&mats, NULL);
@@ -192,25 +282,25 @@ static bool read_triangles(Import* im, const Job* j, AvMesh* m) {
             continue;
         }
         UVal s = u_at(&subs, i);
-        int64_t first = u_int(&s, "firstByte", 0) / wide, n = u_int(&s, "indexCount", 0), base = u_int(&s, "baseVertex", 0);
+        int64_t first = u_int(&s, "firstByte", 0) / stored, n = u_int(&s, "indexCount", 0), base = u_int(&s, "baseVertex", 0);
         int topo = (int)u_int(&s, "topology", 0);
         if (first < 0 || first > bytes / wide || n > bytes / wide - first || base < 0 || base > m->vertex_count) return false;
         out->first = m->index_count;
         int step = topo == 0 ? 3 : topo == 2 ? 4 : topo == 1 ? 1 : 0; // triangles, quads, strip; lines and points are not drawn
         if (!step) log_line("mesh %s: a part made of lines or points is left out", m->name);
-        for (int64_t k = 0; step && k + (step == 1 ? 3 : step) <= n; k += step) {
+        for (int64_t t = 0; step && t + (step == 1 ? 3 : step) <= n; t += step) {
             uint32_t q[4] = {0};
             int corners = step == 4 ? 4 : 3;
             bool ok = true;
             for (int c = 0; c < corners; c++) {
-                const uint8_t* p = ib + (size_t)(first + k + c) * (size_t)wide;
+                const uint8_t* p = ib + (size_t)(first + t + c) * (size_t)wide;
                 uint64_t x = (wide == 4 ? (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24 : (uint32_t)p[0] | (uint32_t)p[1] << 8);
                 x += (uint64_t)base;
                 if (x >= (uint64_t)m->vertex_count) ok = false;
                 q[c] = (uint32_t)x;
             }
             if (!ok) continue;
-            if (step == 1 && (k & 1)) { uint32_t t = q[0]; q[0] = q[1]; q[1] = t; }
+            if (step == 1 && (t & 1)) { uint32_t x = q[0]; q[0] = q[1]; q[1] = x; }
             static const uint8_t pick[6] = {0, 1, 2, 0, 2, 3};
             for (int c = 0; c < (step == 4 ? 6 : 3); c++) m->indices[m->index_count++] = q[pick[c]];
         }
@@ -285,7 +375,7 @@ static void make_normals(AvMesh* m) {
     for (int i = 0; i < m->vertex_count; i++) m->vertices[i].nrm = v3_norm(m->vertices[i].nrm);
 }
 
-static const char* job_build(Import* im, Job* j) { // a reason when it fails
+static const char* build_with(Import* im, Job* j, Packed* k) { // a reason when it fails
     Avatar* a = im->a;
     AvMesh* m = &a->meshes[a->mesh_count];
     memset(m, 0, sizeof *m);
@@ -293,11 +383,20 @@ static const char* job_build(Import* im, Job* j) { // a reason when it fails
     str_copy(m->name, sizeof m->name, a->nodes[j->node].name);
     m->node = j->node;
     m->visible = j->visible;
-    if (u_int(&j->m, "m_MeshCompression", 0) && u_int(&j->m, "m_CompressedMesh.m_Vertices.m_NumItems", 0)) return "it uses Unity's mesh compression, which is not supported yet";
-    int64_t n = u_int(&j->m, "m_VertexData.m_VertexCount", 0);
-    if (n <= 0 || n > 20000000 || (size_t)n > j->vertex_bytes) return "it has no readable vertices";
     Channel ch[14];
-    if (!find_channels(j, (int)n, ch) || !ch[0].p || ch[0].dim < 3) return "its vertex layout is damaged";
+    int64_t n = u_int(&j->m, "m_VertexData.m_VertexCount", 0);
+    if (u_int(&j->m, "m_CompressedMesh.m_Vertices.m_NumItems", 0)) {
+        if (!unpack_mesh(im, &j->m, k)) return "its compressed vertices are damaged";
+        n = k->vertices;
+        memset(ch, 0, sizeof ch);
+        ch[0] = floats(k->pos, 0, 3);
+        if (k->nrm) ch[1] = floats(k->nrm, 0, 3);
+        if (k->uv) ch[4] = floats(k->uv, 0, 2);
+        if (k->bone) { ch[12] = floats(k->weight, 0, 4); ch[13] = floats(k->bone, 10, 4); }
+    } else {
+        if (n <= 0 || n > 20000000 || (size_t)n > j->vertex_bytes) return "it has no readable vertices";
+        if (!find_channels(j, (int)n, ch) || !ch[0].p || ch[0].dim < 3) return "its vertex layout is damaged";
+    }
     if (!import_spend(im, (size_t)n * sizeof(AvVertex))) return "the file asks for too much memory";
     m->vertex_count = (int)n;
     m->vertices = XNEW_N(AvVertex, n);
@@ -309,7 +408,7 @@ static const char* job_build(Import* im, Job* j) { // a reason when it fails
         // the first stored row" for every format, block-compressed ones included, without touching a pixel.
         if (ch[4].p) { q->uv.x = channel_float(&ch[4], v, 0); q->uv.y = channel_float(&ch[4], v, 1); }
     }
-    if (!read_triangles(im, j, m)) return "its triangles are damaged";
+    if (!read_triangles(im, j, k, m)) return "its triangles are damaged";
     if (!ch[1].p) make_normals(m);
     if (j->skinned) {
         UVal bones;
@@ -335,6 +434,13 @@ static const char* job_build(Import* im, Job* j) { // a reason when it fails
         read_morphs(im, j, m);
     }
     return NULL;
+}
+static const char* job_build(Import* im, Job* j) {
+    Packed k;
+    memset(&k, 0, sizeof k);
+    const char* why = build_with(im, j, &k);
+    free(k.pos); free(k.nrm); free(k.uv); free(k.weight); free(k.bone); free(k.index);
+    return why;
 }
 static void mesh_drop(AvMesh* m) {
     for (int k = 0; k < m->morph_count; k++) { free(m->morphs[k].index); free(m->morphs[k].dpos); free(m->morphs[k].dnrm); }
