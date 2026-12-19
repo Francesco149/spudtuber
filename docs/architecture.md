@@ -33,7 +33,8 @@ config.json <-> config.c <- warudo_scene.c
 - **Steady eyes**: a follower that is slow for small errors, which are mostly the tracker's noise, and quick for large ones
   (`calm()`); it waits while the lids are closed. Lids and brows the same. `tests/track/eyes_test.c` measures it: a fifth of
   a degree of shake where a plain 0.06 s damper has half a degree, and a glance still arrives in 100 ms.
-- **Loose feet** (the default): the hips follow the head, the feet follow the hips a moment later. Planted feet are the other
+- **Loose feet** (the default): the hips follow the head, the feet follow the hips a moment later (*Loose legs*; at 0% they never
+  leave their place under the hips). Planted feet are the other
   mode: the hips then never go further than the legs reach.
 - **Arms** hang from the avatar's own T- or A-pose at the angle asked for, or at the first angle where elbow, forearm and hand
   clear the body (`measure_body()`: how far hips, shirt and skirt reach sideways at each height and depth).

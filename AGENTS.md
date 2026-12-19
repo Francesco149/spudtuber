@@ -2,9 +2,9 @@
 
 A minimal 3D VTuber app (Windows first). What it does: README.md. How it is built: docs/architecture.md.
 
-- **Private data stays out of this repo**, always: avatars, Warudo scenes, recordings, decompiled or paid reference
-  material, host names. They live in the sibling folder `../spudtuber-private` (see its README). `.gitignore` blocks the
-  usual file types; check `git status` before committing anyway. This repo is meant to become public.
+- **Private data stays out of this repo**, always: avatars, Warudo scenes, recordings, other people's material, host
+  names. They live in the sibling folder `../spudtuber-private` (see its README). `.gitignore` blocks the
+  usual file types; check `git status` before committing anyway. This repo is public.
 - MagicaCloth, Warudo and Unity may be studied for what a setting means; never copy their code, names of internals or
   comments.
 - Style: plain C, small files, comments say why. Few dependencies: a new one needs a reason in THIRD_PARTY.md.

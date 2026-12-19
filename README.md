@@ -5,6 +5,8 @@
 A small 3D VTuber app that runs on a potato. Your webcam moves your avatar's head, face and body; hair, clothes and
 everything else that should swing does. One 6 MB program, no installer, no account, no internet connection.
 
+**[Download for Windows](https://github.com/Francesco149/spudtuber/releases/latest)** (a 5 MB zip)
+
 ![The program with Spud, its built-in avatar](docs/screenshot.png)
 
 - **Opens the avatars you have**: VRM 0.x and 1.0 (`.vrm`, `.glb`), and Warudo character mods (`.warudo`) with their
@@ -25,7 +27,8 @@ Windows 10 and 11, 64 bit. Linux and macOS are planned; the code already runs on
 
 ## Start
 
-1. Unpack the zip anywhere and run `spudtuber.exe`.
+1. Unpack the [zip](https://github.com/Francesco149/spudtuber/releases/latest) anywhere and run `spudtuber.exe`. If Windows says it protected your PC: the
+   program is not signed. Choose *More info*, then *Run anyway*.
 2. Look at your screen for a second, as you do when streaming. Spud follows you, like a mirror.
 3. Drop your avatar on the window, or pick it on the **Avatar** page.
 
