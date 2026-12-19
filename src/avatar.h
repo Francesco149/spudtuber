@@ -117,7 +117,9 @@ typedef enum AvClothType {
     AV_CLOTH_MESH,           // the vertices of a mesh are simulated
     AV_CLOTH_VRM_SPRING      // a VRM spring bone chain: damping = drag, angle_restore = stiffness, radius, gravity
 } AvClothType;
-typedef enum AvPaint { AV_PAINT_NONE = 0, AV_PAINT_FIXED = 1, AV_PAINT_MOVE = 2 } AvPaint;
+typedef enum AvPaint { // what the avatar's maker painted on a point: one of the first three, and flags
+    AV_PAINT_NONE = 0, AV_PAINT_FIXED = 1, AV_PAINT_MOVE = 2, AV_PAINT_KIND = 3, AV_PAINT_NO_LIMITS = 8, AV_PAINT_NO_COLLISION = 16
+} AvPaint;
 
 typedef struct AvCloth {
     char name[96];
@@ -129,7 +131,10 @@ typedef struct AvCloth {
     int mesh_count; int* meshes;        // AvMesh indices (mesh type)
     int collider_count; int* colliders; // AvCollider indices
     int collision_mode;      // 0 off, 1 points, 2 edges
-    // mesh type: painted points in the model's rest space, one AvPaint each
+    int skip_count; int* skip;          // nodes to leave alone, with everything below them
+    int node;                // the component's own node: how it moves is the character's movement, the rest is local; -1 = no difference
+    bool common_depth;       // depth counts along the longest chain of the whole cloth, not along each chain
+    // painted points in the model's rest space, one AvPaint each: the vertices of a mesh, or the bones themselves
     int paint_count; vec3* paint_pos; uint8_t* paint_attr;
     float reduce_simple, reduce_shape; // mesh reduction distances as fractions of the mesh size, 0 = none
 

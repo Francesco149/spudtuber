@@ -6,6 +6,7 @@
 
 #define REF_HZ 90.0f
 #define VRM_HZ 60.0f
+#define REF_FPS 60.0f      // smoothing of movement is per frame there
 #define MAX_STEPS 5
 
 typedef struct Point {
@@ -19,7 +20,7 @@ typedef struct Point {
     float inv_mass, radius;
     vec3 out;                // outward direction in the base frame, for the backstop
     float contact;           // friction left over from a collision
-    bool fixed;
+    bool fixed, no_limits, no_collision;
 } Point;
 typedef struct Link { int a, b; float rest, k; } Link;
 typedef struct MapEntry { int p[4]; float w[4]; float moving; } MapEntry;
@@ -28,6 +29,7 @@ typedef struct Group {
     int order;
     Point* p; int n;
     Link* links; int link_count;
+    int *first_link, *link_of;    // bone chains: the links of point i are link_of[first_link[i]] .. up to first_link[i + 1]
     Link* bends; int bend_count;
     float* model_dist;
     // mesh cloth
@@ -39,6 +41,7 @@ typedef struct Group {
     quat* turn;                   // per point: rotation from the rest shape
     // motion of the whole group
     vec3 center; quat rot; vec3 vel_smooth; vec3 up0;
+    vec3 place; quat facing;      // of the component's own node: where the character stands
     bool ready;
 } Group;
 struct ClothSim {
@@ -56,14 +59,14 @@ static void finish_points(Group* g) { // depth, masses, radii once parents and l
     float* path = XNEW_N(float, g->n);
     for (int i = 0; i < g->n; i++) { // parents come first in bone groups; mesh groups have `len` as a path length already
         Point* q = &g->p[i];
-        path[i] = g->c->type == AV_CLOTH_MESH ? q->depth : q->parent >= 0 ? path[q->parent] + q->len : 0;
+        path[i] = g->c->type == AV_CLOTH_MESH ? q->depth : q->parent >= 0 && !q->fixed ? path[q->parent] + q->len : 0;
         if (q->root >= 0) far_len[q->root] = maxf(far_len[q->root], path[i]);
     }
     float longest = 0;
     for (int i = 0; i < g->n; i++) longest = maxf(longest, far_len[i]);
     for (int i = 0; i < g->n; i++) {
         Point* q = &g->p[i];
-        float l = g->c->type == AV_CLOTH_MESH ? longest : q->root >= 0 ? far_len[q->root] : 0;
+        float l = g->c->type == AV_CLOTH_MESH || g->c->common_depth ? longest : q->root >= 0 ? far_len[q->root] : 0;
         q->depth = l > 1e-6f ? clamp01(path[i] / l) : 0;
         q->radius = av_curve_at(&g->c->radius, q->depth);
         float heavy = 1 - q->depth;
@@ -80,6 +83,20 @@ static bool is_collider_only(const Avatar* a, int node, const bool* weighted) { 
 static void add_link(Link** l, int* n, int a, int b, float rest, float k) {
     if ((*n & 63) == 0) *l = (Link*)xrealloc(*l, sizeof(Link) * (size_t)(*n + 64));
     (*l)[(*n)++] = (Link){a, b, rest, k};
+}
+static int paint_at(const AvCloth* c, vec3 pos, float near) { // what is painted on a bone: the point saved at its place
+    float best = near * near;
+    int attr = AV_PAINT_MOVE;
+    for (int k = 0; k < c->paint_count; k++) {
+        float d = v3_len2(v3_sub(c->paint_pos[k], pos));
+        if (d < best) { best = d; attr = c->paint_attr[k]; }
+    }
+    return attr;
+}
+static int chain_top(const Group* g, int i, int* level) { // the first bone of the chain, and how far down it this one is
+    *level = 0;
+    while (g->p[i].parent >= 0) { i = g->p[i].parent; ++*level; }
+    return i;
 }
 static void build_bones(Group* g, const Avatar* a, const mat4* rest, const bool* weighted) {
     const AvCloth* c = g->c;
@@ -98,6 +115,9 @@ static void build_bones(Group* g, const Avatar* a, const mat4* rest, const bool*
             for (int k = 0; k < c->root_count; k++) root |= c->roots[k] == i;
             if (!root && (par < 0 || slot[par] < 0)) continue;
             if (!root && is_collider_only(a, i, weighted)) continue;
+            bool skip = false;
+            for (int k = 0; k < c->skip_count; k++) skip |= c->skip[k] == i;
+            if (skip) continue;
         }
         while (c->joint_count && !root && par >= 0 && slot[par] < 0) par = a->nodes[par].parent; // VRM 1.0 may skip bones
         Point* q = &g->p[g->n];
@@ -105,11 +125,18 @@ static void build_bones(Group* g, const Avatar* a, const mat4* rest, const bool*
         q->node = i;
         q->fixed = root;
         q->parent = root || par < 0 ? -1 : slot[par];
-        q->root = q->parent < 0 ? g->n : g->p[q->parent].root;
         vec3 pos = m4_point(&rest[i], v3(0, 0, 0));
         q->rest = pos;
+        if (q->parent >= 0) q->len = v3_len(v3_sub(pos, g->p[q->parent].rest));
+        if (!root && c->paint_count) { // the maker can pin more than the roots, such as the hair under a hat, or leave bones out
+            int paint = paint_at(c, pos, maxf(q->len * 0.5f, 1e-4f));
+            if ((paint & AV_PAINT_KIND) == AV_PAINT_NONE && !g->p[q->parent].fixed) continue; // goes along with its parent
+            q->fixed = (paint & AV_PAINT_KIND) != AV_PAINT_MOVE;
+            q->no_limits = paint & AV_PAINT_NO_LIMITS;
+            q->no_collision = paint & AV_PAINT_NO_COLLISION;
+        }
+        q->root = q->fixed || q->parent < 0 ? g->n : g->p[q->parent].root;
         if (q->parent >= 0) {
-            q->len = v3_len(v3_sub(pos, g->p[q->parent].rest));
             q->tether = v3_len(v3_sub(pos, g->p[q->root].rest));
             if (c->type != AV_CLOTH_VRM_SPRING) add_link(&g->links, &g->link_count, q->parent, g->n, q->len, 1);
         }
@@ -120,17 +147,20 @@ static void build_bones(Group* g, const Avatar* a, const mat4* rest, const bool*
         for (int i = 0; i < g->n; i++) {
             int best[2] = {-1, -1}; float bd[2] = {1e9f, 1e9f};
             for (int k = 0; k < g->n; k++) { // the two closest points at the same level of other chains
-                if (g->p[k].root == g->p[i].root) continue;
-                int li = 0, lk = 0;
-                for (int q = i; g->p[q].parent >= 0; q = g->p[q].parent) li++;
-                for (int q = k; g->p[q].parent >= 0; q = g->p[q].parent) lk++;
-                if (li != lk) continue;
+                int li, lk;
+                if (chain_top(g, k, &lk) == chain_top(g, i, &li) || li != lk) continue;
                 float d = v3_len(v3_sub(g->p[k].rest, g->p[i].rest));
                 if (d < bd[0]) { bd[1] = bd[0]; best[1] = best[0]; bd[0] = d; best[0] = k; }
                 else if (d < bd[1]) { bd[1] = d; best[1] = k; }
             }
             for (int q = 0; q < 2; q++) if (best[q] >= 0 && (i < best[q] || q == 1)) add_link(&g->links, &g->link_count, i, best[q], bd[q], 0.5f);
         }
+    }
+    g->first_link = XNEW_N(int, g->n + 1);
+    g->link_of = XNEW_N(int, g->link_count * 2);
+    for (int i = 0, n = 0; i <= g->n; i++) {
+        g->first_link[i] = n;
+        for (int l = 0; l < g->link_count && i < g->n; l++) if (g->links[l].a == i || g->links[l].b == i) g->link_of[n++] = l;
     }
     vec3 lo = v3(1e9f, 1e9f, 1e9f), hi = v3(-1e9f, -1e9f, -1e9f);
     for (int i = 0; i < g->n; i++) {
@@ -216,7 +246,7 @@ static bool build_mesh(Group* g, const Avatar* a, const mat4* rest) {
         int attr = AV_PAINT_FIXED;
         for (int k = 0; k < c->paint_count; k++) {
             float d = v3_len2(v3_sub(c->paint_pos[k], p));
-            if (d < best) { best = d; attr = c->paint_attr[k]; }
+            if (d < best) { best = d; attr = c->paint_attr[k] & AV_PAINT_KIND; }
         }
         fixed[i] = attr != AV_PAINT_MOVE;
         if (fixed[i]) any_fixed = true; else any_move = true;
@@ -352,6 +382,10 @@ static bool depends(const Avatar* a, const Group* x, const Group* on) { // must 
     for (int i = 0; i < x->c->collider_count; i++) if (under(a, a->colliders[x->c->colliders[i]].node, on)) return true;
     return false;
 }
+static void free_group(Group* g) {
+    free(g->p); free(g->links); free(g->first_link); free(g->link_of); free(g->bends); free(g->tris); free(g->map); free(g->rest_v); free(g->rest_n); free(g->skin_src); free(g->unskin);
+    free(g->turn);
+}
 ClothSim* cloth_create(const Avatar* a) {
     ClothSim* s = XNEW(ClothSim);
     s->a = a;
@@ -375,10 +409,9 @@ ClothSim* cloth_create(const Avatar* a) {
             g->rot = q_id();
             if (c->type == AV_CLOTH_MESH) {
                 g->mesh = c->meshes[k];
-                if (!build_mesh(g, a, rest->world)) { log_line("cloth %s: nothing painted to move, skipped", c->name); continue; }
+                if (!build_mesh(g, a, rest->world)) { log_line("cloth %s: nothing painted to move, skipped", c->name); free_group(g); continue; }
             } else build_bones(g, a, rest->world, weighted);
-            if (g->n < 2 && c->type != AV_CLOTH_BONE_SPRING) { free(g->p); continue; }
-            if (g->n < 1) { free(g->p); continue; }
+            if (g->n < (c->type == AV_CLOTH_BONE_SPRING ? 1 : 2)) { free_group(g); continue; }
             s->points += g->n;
             s->n++;
         }
@@ -395,11 +428,7 @@ ClothSim* cloth_create(const Avatar* a) {
 }
 void cloth_free(ClothSim* s) {
     if (!s) return;
-    for (int i = 0; i < s->n; i++) {
-        Group* g = &s->g[i];
-        free(g->p); free(g->links); free(g->bends); free(g->tris); free(g->map); free(g->rest_v); free(g->rest_n); free(g->skin_src); free(g->unskin);
-        free(g->turn);
-    }
+    for (int i = 0; i < s->n; i++) free_group(&s->g[i]);
     free(s->g); free(s->ca); free(s->cb); free(s->ca_prev); free(s->cb_prev); free(s->ra); free(s->rb);
     free(s);
 }
@@ -462,6 +491,28 @@ static void solve_links(Group* g, const Link* l, int n, float stiffness, const A
         push(b, v3_mul(d, -f * b->inv_mass), att);
     }
 }
+// In chains every bone moves itself by the average of what its links ask for, one bone after the other. With two links
+// pulling against each other that is much softer than solving link by link, and soft values were tuned for it.
+static void solve_chain(Group* g, float stiffness, const AvCurve* curve, bool spring, float scale, float h, float att) {
+    for (int i = 0; i < g->n; i++) {
+        Point* p = &g->p[i];
+        if (p->fixed && !spring) continue;
+        float held = spring ? 0.1f : 0.02f, mine = p->fixed ? held : p->inv_mass; // a fixed bone is heavy, not immovable
+        float k = frac(clamp01(stiffness * (curve ? av_curve_at(curve, p->depth) : 1)), h, REF_HZ);
+        vec3 sum = v3(0, 0, 0);
+        int n = 0;
+        for (int l = g->first_link[i]; l < g->first_link[i + 1]; l++) {
+            const Link* e = &g->links[g->link_of[l]];
+            const Point* q = &g->p[e->a == i ? e->b : e->a];
+            vec3 d = v3_sub(q->x, p->x);
+            float len = v3_len(d);
+            if (len < 1e-7f) continue;
+            sum = v3_madd(sum, d, (len - e->rest * scale) / len * k * e->k * mine / (mine + (q->fixed ? held : q->inv_mass)));
+            n++;
+        }
+        if (n) push(p, v3_mul(sum, 1 / (float)n), att);
+    }
+}
 static void step_group(ClothSim* s, Group* g, const ClothSettings* set, float h, float t, float scale, vec3 wind, float grav_scale) {
     const AvCloth* c = g->c;
     bool spring = c->type == AV_CLOTH_BONE_SPRING;
@@ -496,15 +547,17 @@ static void step_group(ClothSim* s, Group* g, const ClothSettings* set, float h,
         float len = v3_len(d), rest = p->tether * scale, lo = rest * (1 - tight), hi = rest * 1.03f;
         if (spring) lo = rest * 0.2f;
         if (len < 1e-7f || (len >= lo && len <= hi)) continue;
-        push(p, v3_mul(d, ((len < lo ? lo : hi) - len) / len), 0.7f);
+        float end = len < lo ? lo : hi, firm = clamp01(fabsf(len - end) / (rest * 0.3f)); // gives a little at first
+        push(p, v3_mul(d, (end - len) / len * frac(firm, h, REF_HZ)), 0.7f);
     }
-    float link_k = spring ? 0.5f : 1;
-    solve_links(g, g->links, g->link_count, link_k, spring ? NULL : &c->distance_stiffness, scale, h, 0.3f);
+    const AvCurve* link_k = spring ? NULL : &c->distance_stiffness;
+    if (g->first_link) solve_chain(g, spring ? 0.5f : 1, link_k, spring, scale, h, 0.3f);
+    else solve_links(g, g->links, g->link_count, 1, link_k, scale, h, 0.3f);
     if (c->use_angle_restore || c->use_angle_limit) {
         for (int it = 0; it < 3; it++) { // turn each piece towards its animated direction, parents first
             for (int i = 0; i < g->n; i++) {
                 Point* p = &g->p[i];
-                if (p->parent < 0) continue;
+                if (p->parent < 0 || p->fixed) continue;
                 Point* q = &g->p[p->parent];
                 vec3 v = v3_sub(p->x, q->x), want = v3_sub(p->b, q->b);
                 float lv = v3_len(v), lw = v3_len(want);
@@ -525,9 +578,10 @@ static void step_group(ClothSim* s, Group* g, const ClothSettings* set, float h,
                     }
                     vec3 nd = v3_norm(v3_lerp(a, b, k));
                     vec3 turn = v3_sub(v3_mul(nd, lv), v);
-                    float share = 0.3f, att = kind ? c->angle_velocity_attenuation : 0.9f; // pivot a third of the way along: the parent gives a little
-                    if (!p->fixed) push(p, v3_mul(turn, 1 - share), att);
-                    if (!q->fixed) push(q, v3_mul(turn, -share * q->inv_mass / maxf(p->inv_mass + q->inv_mass, 1e-6f)), att);
+                    // the piece turns about a point on it that moves from near the parent to the middle: the parent swings back
+                    float share = kind ? 0.1f + 0.2f * (float)it : 0.4f, att = kind ? c->angle_velocity_attenuation : 0.9f;
+                    push(p, v3_mul(turn, 1 - share), att);
+                    if (!q->fixed) push(q, v3_mul(turn, -share), att);
                     v = v3_sub(p->x, q->x);
                     lv = maxf(v3_len(v), 1e-7f);
                     a = v3_mul(v, 1 / lv);
@@ -537,36 +591,38 @@ static void step_group(ClothSim* s, Group* g, const ClothSettings* set, float h,
     }
     if (g->bend_count) solve_links(g, g->bends, g->bend_count, c->bend_stiffness, NULL, scale, h, 0.5f);
     for (int i = 0; i < g->n; i++) g->p[i].contact = 0;
-    if (c->collision_mode && c->collider_count && !spring) {
+    if (c->collision_mode && c->collider_count && !spring)
         for (int k = 0; k < c->collider_count; k++) {
             int ci = c->colliders[k];
             for (int i = 0; i < g->n; i++) {
                 Point* p = &g->p[i];
                 vec3 d, n;
-                if (!p->fixed && collide(s, ci, t, p->x, p->radius * scale, &d, &n)) { push(p, d, 1); p->contact = 1; p->out = p->out; }
-                if (c->collision_mode == 2 && p->parent >= 0 && p->len > p->radius * 2) { // also the middle of each piece
+                if (p->no_collision) continue;
+                if (!p->fixed && collide(s, ci, t, p->x, p->radius * scale, &d, &n)) { push(p, d, 1); p->contact = 1; }
+                if (c->collision_mode == 2 && p->parent >= 0 && !p->fixed && p->len > p->radius * 2) { // also the middle of each piece
                     Point* q = &g->p[p->parent];
                     if (collide(s, ci, t, v3_lerp(q->x, p->x, 0.5f), (p->radius + q->radius) * 0.5f * scale, &d, &n)) {
-                        if (!p->fixed) { push(p, v3_mul(d, q->fixed ? 2 : 1), 1); p->contact = 1; }
+                        push(p, v3_mul(d, q->fixed ? 2 : 1), 1);
+                        p->contact = 1;
                         if (!q->fixed) { push(q, d, 1); q->contact = 1; }
                     }
                 }
             }
         }
-        solve_links(g, g->links, g->link_count, 0.5f, &c->distance_stiffness, scale, h, 0.3f);
-    }
+    if (g->first_link) solve_chain(g, spring ? 0.5f : 1, link_k, spring, scale, h, 0.3f);
+    else if (c->collision_mode && c->collider_count) solve_links(g, g->links, g->link_count, 0.5f, &c->distance_stiffness, scale, h, 0.3f);
     for (int i = 0; i < g->n; i++) {
         Point* p = &g->p[i];
         if (p->fixed && !spring) continue;
-        if (!p->fixed && c->use_max_distance) {
+        if (!p->fixed && !p->no_limits && c->use_max_distance) {
             vec3 d = v3_sub(p->x, p->b);
-            float len = v3_len(d), lim = av_curve_at(&c->max_distance, p->depth) * scale;
+            float len = v3_len(d), lim = av_curve_at(&c->max_distance, p->depth * p->depth) * scale;
             if (len > lim) push(p, v3_mul(d, (lim - len) / len * c->motion_stiffness), 0.95f);
         }
-        if (!p->fixed && c->use_backstop && c->backstop_radius > 0) { // a big ball behind the animated place that nothing may enter
+        if (!p->fixed && !p->no_limits && c->use_backstop && c->backstop_radius > 0) { // a big ball behind the animated place that nothing may enter
             vec3 n = q_rot(p->base_r, p->out);
             float r = c->backstop_radius * scale;
-            vec3 d = v3_sub(p->x, v3_madd(p->b, n, -(av_curve_at(&c->backstop_distance, p->depth) * scale + r)));
+            vec3 d = v3_sub(p->x, v3_madd(p->b, n, -(av_curve_at(&c->backstop_distance, p->depth * p->depth) * scale + r)));
             float len = v3_len(d);
             if (len < r && len > 1e-6f) push(p, v3_mul(d, (r - len) / len * c->motion_stiffness), 1);
         }
@@ -581,23 +637,27 @@ static void write_bones(Group* g, Pose* pose, const ClothSettings* set) {
     const AvCloth* c = g->c;
     const AvNode* nodes = pose->avatar->nodes;
     float amount = clamp01(c->blend * set->amount);
-    quat* turn = XNEW_N(quat, g->n);
-    for (int i = 0; i < g->n; i++) { // how far the pieces hanging on this point have turned, on average
-        vec3 from = v3(0, 0, 0), to = v3(0, 0, 0);
-        int kids = 0;
-        quat q = q_id();
+    // A bone first turns with the piece that leads to it, then part of the way towards the pieces that hang on it, so the
+    // surface bends along the strand instead of shearing.
+    quat *turn = XNEW_N(quat, g->n), *led = XNEW_N(quat, g->n);
+    for (int i = 0; i < g->n; i++) {
+        const Point* p = &g->p[i];
+        if (p->fixed || p->parent < 0) led[i] = q_id();
+        vec3 from = v3(0, 0, 0), to = v3(0, 0, 0), at = v3_lerp(p->base, p->x, amount);
         for (int k = i + 1; k < g->n; k++) {
-            if (g->p[k].parent != i) continue;
-            from = v3_sub(g->p[k].base, g->p[i].base);
-            to = v3_sub(v3_lerp(g->p[k].base, g->p[k].x, amount), v3_lerp(g->p[i].base, g->p[i].x, amount));
-            if (v3_len2(from) < 1e-14f || v3_len2(to) < 1e-14f) continue;
-            quat r = q_from_to(from, to);
-            kids++;
-            q = kids == 1 ? r : q_slerp(q, r, 1.0f / (float)kids);
+            const Point* q = &g->p[k];
+            if (q->parent != i) continue;
+            vec3 rest = q_rot(led[i], v3_sub(q->base, p->base)), now = q->fixed ? rest : v3_sub(v3_lerp(q->base, q->x, amount), at);
+            bool apart = v3_len2(rest) > 1e-14f && v3_len2(now) > 1e-14f;
+            if (!q->fixed) led[k] = apart ? q_norm(q_mul(q_from_to(rest, now), led[i])) : led[i];
+            from = v3_add(from, rest);
+            to = v3_add(to, now);
         }
-        if (kids) turn[i] = q_slerp(q_id(), q, clamp01(g->p[i].fixed ? c->root_rotation : c->rotational_interpolation));
-        else turn[i] = g->p[i].parent >= 0 ? turn[g->p[i].parent] : q_id();
+        turn[i] = led[i];
+        if (v3_len2(from) > 1e-14f && v3_len2(to) > 1e-14f)
+            turn[i] = q_mul(q_slerp(q_id(), q_from_to(from, to), clamp01(p->fixed ? c->root_rotation : c->rotational_interpolation)), led[i]);
     }
+    free(led);
     for (int i = 0; i < g->n; i++) {
         const Point* p = &g->p[i];
         int n = p->node, par = nodes[n].parent;
@@ -683,6 +743,13 @@ static void step_vrm(ClothSim* s, Group* g, const ClothSettings* set, Pose* pose
     }
 }
 
+static quat unfelt_turn(quat q, float inertia, float limit, float dt) { // the part of a turn that is NOT felt: limit in degrees a second, < 0 = none
+    if (q.w < 0) q = q_make(-q.x, -q.y, -q.z, -q.w);
+    float ang = 2 * acosf(clampf(q.w, -1, 1)), felt = ang * inertia;
+    if (ang < 1e-6f) return q_id();
+    if (limit >= 0) felt = minf(felt, limit * DEG2RAD * dt);
+    return q_slerp(q_id(), q, 1 - clamp01(felt / ang));
+}
 void cloth_update(ClothSim* s, Pose* pose, const ClothSettings* set, float dt) {
     if (!s) return;
     double t0 = time_now();
@@ -741,7 +808,8 @@ void cloth_update(ClothSim* s, Pose* pose, const ClothSettings* set, float dt) {
         center = v3_mul(center, 1.0f / (float)maxi(held, 1));
         quat rot = g->p[0].base_r; // one rotation stands for the whole group: good enough to follow a turning head
         if (c->type == AV_CLOTH_MESH) rot = q_from_to(v3(0, 1, 0), v3_len2(up) > 1e-6f ? up : v3(0, 1, 0));
-        if (!g->ready) {
+        bool first = !g->ready;
+        if (first) {
             for (int k = 0; k < g->n; k++) { Point* p = &g->p[k]; p->x = p->ref = p->base_prev = p->base; p->v = v3(0, 0, 0); }
             g->center = center;
             g->rot = rot;
@@ -750,25 +818,36 @@ void cloth_update(ClothSim* s, Pose* pose, const ClothSettings* set, float dt) {
             for (int k = 0; g->turn && k < g->n; k++) g->turn[k] = g->p[k].base_r;
             g->ready = true;
         }
-        // The part of the body's motion the cloth does not feel (inertia below 1, speed limits, jitter) carries it along.
-        vec3 move = v3_sub(center, g->center), vel = v3_mul(move, 1 / dt);
-        float keep = c->move_smoothing > 0 ? powf(clampf(c->move_smoothing, 0, 0.95f), dt * 60) : 0;
+        // Movement comes in two kinds, each with its own settings: the character going somewhere, and its parts moving on
+        // it (a turning head). What the cloth is not meant to feel of either carries it along.
+        vec3 place = c->node >= 0 ? m4_point(&pose->world[c->node], v3(0, 0, 0)) : center;
+        quat facing = c->node >= 0 ? pose->world_r[c->node] : rot;
+        if (first) { g->place = place; g->facing = facing; }
+        vec3 went = v3_sub(place, g->place), vel = v3_mul(went, 1 / dt);
+        float lim = c->move_speed_limit >= 0 ? c->move_speed_limit * scale : 1e9f, sp = v3_len(vel);
+        if (sp > lim) vel = v3_mul(vel, lim / sp);
+        float ease = 1 - clampf(c->move_smoothing, 0, 1), keep = c->move_smoothing > 0 ? powf(0.99f * (1 - ease * ease * ease), dt * REF_FPS) : 0;
         g->vel_smooth = v3_lerp(vel, g->vel_smooth, keep);
-        vec3 felt = v3_mul(g->vel_smooth, c->world_inertia);
-        float sp = v3_len(felt), lim = c->move_speed_limit >= 0 ? c->move_speed_limit : 1e9f;
-        if (sp > lim) felt = v3_mul(felt, lim / sp);
-        vec3 carry = v3_sub(move, v3_mul(felt, dt));
-        quat dq = q_mul(rot, q_conj(g->rot));
+        vec3 ride = v3_sub(went, v3_mul(g->vel_smooth, dt * c->world_inertia));
+        quat ride_r = unfelt_turn(q_mul(facing, q_conj(g->facing)), c->world_inertia, c->rot_speed_limit, dt);
+        // the group's centre after that ride, and what is left is local
+        vec3 from = v3_add(v3_add(g->place, q_rot(ride_r, v3_sub(g->center, g->place))), ride);
+        vec3 move = v3_sub(center, from), carry = v3(0, 0, 0);
+        quat dq = q_mul(rot, q_conj(q_mul(ride_r, g->rot))), carry_r = q_id();
         if (dq.w < 0) dq = q_make(-dq.x, -dq.y, -dq.z, -dq.w);
-        float ang = 2 * acosf(clampf(dq.w, -1, 1)), alim = c->rot_speed_limit >= 0 ? c->rot_speed_limit * DEG2RAD * dt : 1e9f;
-        quat carry_r = ang > 1e-6f ? q_slerp(q_id(), dq, 1 - clamp01(minf(ang * c->world_inertia, alim) / ang)) : q_id();
+        float ang = 2 * acosf(clampf(dq.w, -1, 1));
+        if (c->node >= 0) {
+            float local = v3_len(move) / dt * c->local_inertia;
+            carry = v3_mul(move, 1 - c->local_inertia * (c->local_move_limit >= 0 && local > c->local_move_limit ? c->local_move_limit / local : 1));
+            carry_r = unfelt_turn(dq, c->local_inertia, c->local_rot_limit, dt);
+        }
         for (int k = 0; k < g->n; k++) {
             Point* p = &g->p[k];
             float di = c->depth_inertia * (1 - p->depth * p->depth); // near the root the cloth follows more closely
-            vec3 off = v3_sub(p->x, g->center);
+            vec3 off = q_rot(ride_r, v3_sub(p->x, g->center));
             quat r = di > 0 ? q_slerp(carry_r, dq, di) : carry_r;
-            p->x = v3_add(v3_add(g->center, q_rot(r, off)), v3_lerp(carry, move, di));
-            p->v = q_rot(r, p->v);
+            p->x = v3_add(v3_add(from, q_rot(r, off)), v3_lerp(carry, move, di));
+            p->v = q_rot(q_mul(r, ride_r), p->v);
             if (c->centrifugal > 0 && ang > 1e-5f) { // flare out when spinning
                 vec3 ax = v3_norm(v3(dq.x, dq.y, dq.z)), rad = v3_sub(off, v3_mul(ax, v3_dot(off, ax)));
                 float w = ang / dt;
@@ -784,6 +863,8 @@ void cloth_update(ClothSim* s, Pose* pose, const ClothSettings* set, float dt) {
         for (int k = 0; k < g->n; k++) g->p[k].base_prev = g->p[k].base;
         g->center = center;
         g->rot = rot;
+        g->place = place;
+        g->facing = facing;
         if (c->type == AV_CLOTH_MESH) { write_mesh(g, pose, &s->a->meshes[g->mesh], skin, set, scale); free(skin); }
         else write_bones(g, pose, set);
     }

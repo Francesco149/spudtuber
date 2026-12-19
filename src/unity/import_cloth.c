@@ -183,6 +183,7 @@ static AvCloth* add_cloth(Import* im, const Script* s, AvClothType type) {
     c->collision_mode = 1;
     c->friction = 0.05f;
     c->normal_axis = 1;
+    c->node = -1;
     return c;
 }
 static void add_colliders(Import* im, AvCloth* c, const UVal* v, const char* path, const Range* ranges) {
@@ -206,6 +207,17 @@ static void add_roots(Import* im, AvCloth* c, const UVal* v, const char* path) {
     for (int i = 0; i < n && i < 10000; i++) { UVal e = u_at(&list, i); add_root(c, import_node(im, u_ref(&e, NULL))); }
 }
 
+static void add_skips(Import* im, AvCloth* c, const UVal* v, const char* path) {
+    UVal list;
+    u_get(v, path, &list);
+    int n = u_len(&list, NULL);
+    for (int i = 0; i < n && i < 10000; i++) {
+        UVal e = u_at(&list, i);
+        int node = import_node(im, u_ref(&e, NULL));
+        if (node >= 0) push_int(&c->skip, &c->skip_count, node);
+    }
+}
+
 static void magica2(Import* im, const Script* s, const Range* ranges) {
     UVal d, v;
     if (!u_get(&s->val, "serializeData", &d)) { log_line("cloth %s: its settings cannot be read", im->a->nodes[s->node].name); return; }
@@ -213,6 +225,8 @@ static void magica2(Import* im, const Script* s, const Range* ranges) {
     AvCloth* c = add_cloth(im, s, type == 0 ? AV_CLOTH_MESH : type == 10 ? AV_CLOTH_BONE_SPRING : AV_CLOTH_BONE);
 #define F(path, missing) ((float)u_float(&d, path, missing))
     c->connection = (int)u_int(&d, "connectionMode", 0);
+    c->common_depth = true;
+    c->node = s->node;
     if (type) add_roots(im, c, &d, "rootBones");
     else {
         u_get(&d, "sourceRenderers", &v);
@@ -241,7 +255,7 @@ static void magica2(Import* im, const Script* s, const Range* ranges) {
         UVal p = u_at(&pos, i), q = u_at(&at, i);
         int64_t bits = u_int(&q, "Value", 0);
         c->paint_pos[i] = m4_point(&im->rest[s->node], u_vec3(&p, NULL, v3(0, 0, 0)));
-        c->paint_attr[i] = bits & 1 ? AV_PAINT_FIXED : bits & 2 ? AV_PAINT_MOVE : AV_PAINT_NONE;
+        c->paint_attr[i] = (uint8_t)((bits & 1 ? AV_PAINT_FIXED : bits & 2 ? AV_PAINT_MOVE : AV_PAINT_NONE) | (bits & (AV_PAINT_NO_LIMITS | AV_PAINT_NO_COLLISION)));
     }
 
     c->blend = F("blendWeight", 1);
@@ -337,14 +351,14 @@ static void phys_bone(Import* im, const Script* s, const Range* ranges, const bo
     int lim = (int)u_int(v, "limitType", 0);
     c->use_angle_limit = lim != 0;
     c->angle_limit = beside(v, "maxAngleX", "maxAngleXCurve", 45);
-    int ignored = u_len(v, "ignoreTransforms");
-    if (ignored) log_line("jiggle %s: %d bones it should leave alone swing too", c->name, ignored);
+    add_skips(im, c, v, "ignoreTransforms");
 }
 static void dynamic_bone(Import* im, const Script* s, const Range* ranges, const bool* claimed) {
     const UVal* v = &s->val;
     AvCloth* c = add_cloth(im, s, AV_CLOTH_BONE);
     add_root(c, import_node(im, u_ref(v, "m_Root")));
     add_roots(im, c, v, "m_Roots");
+    add_skips(im, c, v, "m_Exclusions");
     drop_claimed(c, claimed);
     if (c->root_count) str_copy(c->name, sizeof c->name, im->a->nodes[c->roots[0]].name);
     add_colliders(im, c, v, "m_Colliders", ranges);
@@ -368,7 +382,12 @@ void import_cloth(Import* im) {
     int old = 0;
     for (int i = 0; i < im->script_count; i++) {
         const Script* s = &im->scripts[i];
-        for (int k = 0; k < ARRAY_LEN(COLLIDERS); k++) if (!strcmp(s->cls, COLLIDERS[k]) && s->enabled) { read_collider(im, s, &ranges[i]); break; }
+        for (int k = 0; k < ARRAY_LEN(COLLIDERS); k++) {
+            if (strcmp(s->cls, COLLIDERS[k])) continue;
+            bool by_object = starts_with(s->cls, "Magica") || starts_with(s->cls, "VRC"); // these also stop when their object is switched off
+            if (s->enabled && (im->active[s->node] || !by_object)) read_collider(im, s, &ranges[i]);
+            break;
+        }
     }
     for (int pass = 0; pass < 2; pass++) for (int i = 0; i < im->script_count; i++) {
         const Script* s = &im->scripts[i];

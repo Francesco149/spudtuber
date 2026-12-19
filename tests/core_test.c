@@ -185,6 +185,54 @@ static void test_behaviour(const char* path) { // eyes, mirror, feet, arms
     }
     pose_free(p); avatar_free(a); free(c);
 }
+static void test_pins(const char* path) { // bones the avatar's maker pinned, switched off or left out do not swing; the others do
+    char err[200];
+    Avatar* a = avatar_load(path, err, sizeof err);
+    if (!a || !a->cloth_count) { CHECK(false, "no cloth to test with"); return; }
+    Pose* rest = pose_create(a);
+    static const char* const names[] = {"sprout1", "sprout2", "leaf_l1", "leaf_l2", "leaf_l3", "leaf_r1", "leaf_r2", "leaf_r3"};
+    static const uint8_t paint[] = {AV_PAINT_FIXED, AV_PAINT_FIXED, AV_PAINT_FIXED, AV_PAINT_MOVE, AV_PAINT_MOVE, AV_PAINT_MOVE, AV_PAINT_MOVE, AV_PAINT_MOVE};
+    enum { N = 8, SKIPPED = 6 };                            // leaf_r2 is skipped, and leaf_r3 with it
+    for (int i = 1; i < a->cloth_count; i++) a->cloths[i].enabled = false;
+    AvCloth* c = &a->cloths[0];
+    c->type = AV_CLOTH_BONE;
+    c->joint_count = c->root_count = c->skip_count = 0;
+    free(c->roots); free(c->paint_pos); free(c->paint_attr); free(c->skip);
+    c->roots = XNEW_N(int, 1); c->skip = XNEW_N(int, 1); c->paint_pos = XNEW_N(vec3, N); c->paint_attr = XNEW_N(uint8_t, N);
+    int node[N];
+    for (int i = 0; i < N; i++) {
+        node[i] = avatar_find_node(a, names[i]);
+        CHECK(node[i] >= 0, "%s", names[i]);
+        c->paint_pos[i] = m4_point(&rest->world[node[i]], v3(0, 0, 0));
+        c->paint_attr[i] = paint[i];
+    }
+    c->roots[c->root_count++] = node[0];
+    c->skip[c->skip_count++] = node[SKIPPED];
+    c->paint_count = N;
+    c->gravity = 5; c->gravity_dir = v3(0, -1, 0);
+    c->distance_stiffness = av_curve_const(1); c->angle_restore = av_curve_const(0.2f); c->use_angle_restore = true; c->damping = av_curve_const(0.05f);
+    c->blend = c->world_inertia = c->local_inertia = 1; c->rotational_interpolation = c->root_rotation = 0.5f; c->tether_compression = 0.4f;
+    c->move_speed_limit = c->rot_speed_limit = c->local_move_limit = c->local_rot_limit = -1; c->common_depth = true; c->collision_mode = 0;
+    Pose* p = pose_create(a);
+    ClothSim* sim = cloth_create(a);
+    ClothSettings set = {.enabled = true, .amount = 1, .stiffness = 1, .damping = 1, .gravity = 1, .hz = 90};
+    float moved[N] = {0};
+    for (int i = 0; i < 240; i++) {
+        pose_reset(p);
+        p->r[a->human[HB_HEAD]] = q_mul(p->r[a->human[HB_HEAD]], q_euler(v3(20 * sinf((float)i * 0.15f), 30 * sinf((float)i * 0.1f), 0)));
+        pose_update_world(p, 0);
+        vec3 want[N];
+        for (int k = 0; k < N; k++) want[k] = m4_point(&p->world[node[k]], v3(0, 0, 0));
+        cloth_update(sim, p, &set, 1 / 60.0f);
+        for (int k = 0; k < N; k++) moved[k] = maxf(moved[k], v3_len(v3_sub(m4_point(&p->world[node[k]], v3(0, 0, 0)), want[k])));
+    }
+    for (int k = 0; k < N; k++) {
+        if (paint[k] == AV_PAINT_FIXED) CHECK(moved[k] < 1e-4f, "%s is pinned and moved %.2f mm", names[k], moved[k] * 1000);
+        else if (k < SKIPPED) CHECK(moved[k] > 1e-3f, "%s should swing, moved %.2f mm", names[k], moved[k] * 1000);
+        else CHECK(v3_len(v3_sub(p->t[node[k]], rest->t[node[k]])) < 1e-6f, "%s was to be left alone", names[k]);
+    }
+    cloth_free(sim); pose_free(p); pose_free(rest); avatar_free(a);
+}
 static void fuzz_gltf(const char* path, double seconds) {
     size_t n;
     uint8_t *orig = file_read(path, &n), *d = (uint8_t*)xmalloc(n);
@@ -213,7 +261,7 @@ static void fuzz_gltf(const char* path, double seconds) {
 }
 int main(int argc, char** argv) {
     const char* glb = argc > 1 ? argv[1] : "assets/spud.glb";
-    test_math(); test_json(); test_config(); test_pendulum(); test_motion(glb); test_behaviour(glb);
+    test_math(); test_json(); test_config(); test_pendulum(); test_motion(glb); test_behaviour(glb); test_pins(glb);
     fuzz_gltf(glb, argc > 2 ? atof(argv[2]) : 20);
     printf(failed ? "%d checks failed\n" : "all fine\n", failed);
     return failed != 0;

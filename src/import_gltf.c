@@ -503,6 +503,7 @@ static AvCloth* add_spring(Avatar* a, const char* name) {
     a->cloths = (AvCloth*)xrealloc(a->cloths, sizeof(AvCloth) * (size_t)(a->cloth_count + 1));
     AvCloth* k = &a->cloths[a->cloth_count++];
     memset(k, 0, sizeof *k);
+    k->node = -1;
     str_copy(k->name, sizeof k->name, name && *name ? name : "spring");
     k->enabled = true;
     k->type = AV_CLOTH_VRM_SPRING;
