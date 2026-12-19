@@ -113,7 +113,8 @@ static inline float av_curve_at(const AvCurve* c, float t) {
 typedef enum AvClothType {
     AV_CLOTH_BONE,           // chains of bones swing as cloth, their roots are pinned
     AV_CLOTH_BONE_SPRING,    // the root bones themselves move on a spring (bust, belly, cheeks)
-    AV_CLOTH_MESH            // the vertices of a mesh are simulated
+    AV_CLOTH_MESH,           // the vertices of a mesh are simulated
+    AV_CLOTH_VRM_SPRING      // a VRM spring bone chain: damping = drag, angle_restore = stiffness, radius, gravity
 } AvClothType;
 typedef enum AvPaint { AV_PAINT_NONE = 0, AV_PAINT_FIXED = 1, AV_PAINT_MOVE = 2 } AvPaint;
 
@@ -123,6 +124,7 @@ typedef struct AvCloth {
     AvClothType type;
     int connection;          // bone cloth: 0 line, 1 automatic mesh, 2 sequential loop mesh, 3 sequential non-loop mesh
     int root_count; int* roots;         // nodes (bone types)
+    int joint_count; int* joints;       // VRM 1.0 springs: the exact chain, root first (roots unused then)
     int mesh_count; int* meshes;        // AvMesh indices (mesh type)
     int collider_count; int* colliders; // AvCollider indices
     int collision_mode;      // 0 off, 1 points, 2 edges
@@ -144,7 +146,8 @@ typedef struct AvCloth {
     float spring_power, spring_limit, spring_normal_ratio, spring_noise;
     float wind_influence;
     float rotational_interpolation, root_rotation, anim_pose_ratio;
-    int normal_axis;
+    int normal_axis;         // which bone axis points outwards: 0..5 = +X +Y +Z -X -Y -Z
+    bool radial_normals;     // outwards = away from the middle of the cloth instead (hair around a head)
 } AvCloth;
 
 // A named facial expression that sets several morphs (VRM expressions).

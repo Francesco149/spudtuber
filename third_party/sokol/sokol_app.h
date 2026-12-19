@@ -5424,22 +5424,20 @@ _SOKOL_PRIVATE DXGI_FORMAT _sapp_d3d11_depth_format(void) {
 }
 
 _SOKOL_PRIVATE HRESULT _sapp_d3d11_create_device(UINT extra_device_flags) {
-    const UINT device_flags = D3D11_CREATE_DEVICE_SINGLETHREADED
-        | D3D11_CREATE_DEVICE_BGRA_SUPPORT
-        | extra_device_flags;
-    const D3D_FEATURE_LEVEL requested_feature_levels[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0 };
-    D3D_FEATURE_LEVEL result_feature_level;
-    HRESULT hr = D3D11CreateDevice(
-        NULL,                       // pAdapter (use default)
-        D3D_DRIVER_TYPE_HARDWARE,   // DriverType
-        NULL,                       // Software
-        device_flags,               // Flags
-        requested_feature_levels,   // pFeatureLevels,
-        2,                          // FeatureLevels
-        D3D11_SDK_VERSION,          // SDKVersion
-        &_sapp.d3d11.device,        // ppDevice
-        &result_feature_level,      // pFeatureLevel
-        &_sapp.d3d11.device_context);   // ppImmediateContext
+    // spudtuber: also accept D3D10-class GPUs, Windows 7 without the 11.1 runtime (it rejects the list with 11_1),
+    // and fall back to the software rasteriser. SPUDTUBER_D3D=10 or =warp forces those paths for testing.
+    const UINT device_flags = D3D11_CREATE_DEVICE_SINGLETHREADED | D3D11_CREATE_DEVICE_BGRA_SUPPORT | extra_device_flags;
+    const D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0 };
+    char mode[8] = {0};
+    GetEnvironmentVariableA("SPUDTUBER_D3D", mode, sizeof(mode));
+    D3D_FEATURE_LEVEL result;
+    HRESULT hr = E_FAIL;
+    for (int driver = mode[0] == 'w' ? 1 : 0; driver < 2 && FAILED(hr); driver++) {
+        for (int first = mode[0] == '1' ? 3 : 0; first < 4 && FAILED(hr); first += first ? 4 : 1) {
+            hr = D3D11CreateDevice(NULL, driver ? D3D_DRIVER_TYPE_WARP : D3D_DRIVER_TYPE_HARDWARE, NULL, device_flags, levels + first, (UINT)(4 - first),
+                                   D3D11_SDK_VERSION, &_sapp.d3d11.device, &result, &_sapp.d3d11.device_context);
+        }
+    }
     return hr;
 }
 
