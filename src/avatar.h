@@ -172,6 +172,7 @@ typedef struct Avatar {
     int expression_count; AvExpression* expressions;
     int constraint_count; AvConstraint* constraints;
     vec3 eye_offset;         // from the head bone to between the eyes, model space; zero = unknown
+    vec2 eye_range;          // how far its maker lets the eye bones turn: up and down, sideways, degrees; zero = unknown
 } Avatar;
 
 Avatar* avatar_load(const char* path, char* err, size_t err_cap);      // picks the importer by content

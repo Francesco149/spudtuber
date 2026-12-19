@@ -68,6 +68,7 @@ for s, x, side in (("l", 1, "left"), ("r", -1, "right")):
               (f"hand_{s}", f"fore_{s}", (x * 0.455, 0.555, 0.01), side + "Hand"), (f"thigh_{s}", "hips", (x * 0.115, 0.23, 0), side + "UpperLeg"), (f"shin_{s}", f"thigh_{s}", (x * 0.12, 0.135, 0.004), side + "LowerLeg"), (f"foot_{s}", f"shin_{s}", (x * 0.12, 0.04, 0), side + "Foot")]
 BI = {b[0]: i for i, b in enumerate(BONES)}; BP = {b[0]: np.array(b[2], float) for b in BONES}
 def rigid(n, bone): return np.tile([BI[bone], 0, 0, 0], (n, 1)), np.tile([1.0, 0, 0, 0], (n, 1))
+def partly(n, bone, k): return np.tile([BI[bone], BI["head"], 0, 0], (n, 1)), np.tile([k, 1 - k, 0, 0], (n, 1))
 def smooth(x): x = np.clip(x, 0, 1); return x * x * (3 - 2 * x)
 
 SKIN, LEAF, INK, SHINE, MOUTH, TONGUE, BLUSH = range(7)
@@ -121,11 +122,11 @@ leaf(BP["leaf_l1"] - [0.008, 0.006, 0], BP["leaf_l3"] + [0.03, 0.0, 0.01], 0.052
 leaf(BP["leaf_r1"] + [0.006, -0.006, 0], BP["leaf_r3"] - [0.025, 0.0, -0.01], 0.042, ["leaf_r1", "leaf_r2", "leaf_r3"], [0, 0.25, 1])
 
 # ---- the face: drawings of (u, v) -> (x, y), laid onto the potato -------------------------------------------------
-def patch(draw, shapes, rows, cols, lift, mat, bone, uv=None):
+def patch(draw, shapes, rows, cols, lift, mat, bone, uv=None, follow=1.0):  # follow: how much of the bone's movement it makes, the rest stays with the head
     u, v = np.meshgrid(np.linspace(0, 1, cols), np.linspace(0, 1, rows)); base = draw(u, v, {}); p, n = on_face(base[0].ravel(), base[1].ravel(), np.full(u.size, lift))
     t = grid_tris(rows, cols)
     if np.mean(np.sum(np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]]) * n[t[:, 0]], 1)) < 0: t = t[:, [0, 2, 1]]
-    start = face.add(p, n, np.stack([u.ravel(), v.ravel()], -1) if uv is None else np.tile(uv, (u.size, 1)), t, mat, *rigid(len(p), bone))
+    start = face.add(p, n, np.stack([u.ravel(), v.ravel()], -1) if uv is None else np.tile(uv, (u.size, 1)), t, mat, *partly(len(p), bone, follow))
     for name in shapes:
         q = draw(u, v, {name: 1.0}); lift2 = np.full(u.size, lift) if len(q) < 3 else lift + np.broadcast_to(q[2], u.shape).ravel()
         p2, n2 = on_face(q[0].ravel(), q[1].ravel(), lift2)
@@ -147,7 +148,7 @@ for s, x, S, far in (("l", 1, "Left", "Right"), ("r", -1, "Right", "Left")):
         def shine(u, v, w, hx=hx, hy=hy, hr=hr):
             a, b = disc(u, v); cx, cy = move(w); big = 1 + 0.30 * w.get("eye_scale_" + s, 0) + 0.13 * w.get(f"eyeWide{S}", 0); k = 1 - w.get(f"eyeBlink{S}", 0); q = 1 - 0.38 * w.get(f"eyeSquint{S}", 0)
             return cx + (hx + a * hr * k) * big * (k + 0.001), cy + (hy * k + b * hr * k) * big * q - 0.012 * (1 - k), np.where(k < 0.5, -0.004, 0.0)
-        patch(shine, names, 4, 17, lift, SHINE, "eye_" + s)
+        patch(shine, names, 4, 17, lift, SHINE, "eye_" + s, follow=0.8)  # a reflection lags behind the eye, which makes it look round
     def brow(u, v, w):
         q = u * 2 - 1; inner = (1 - q) / 2 if x > 0 else (1 + q) / 2
         lift = 0.030 * w.get("browInnerUp", 0) * inner + 0.028 * w.get(f"browOuterUp{S}", 0) * (1 - inner) - 0.024 * w.get(f"browDown{S}", 0) * (0.35 + inner)
@@ -243,12 +244,14 @@ both = lambda k, v: {k + "Left": v, k + "Right": v}
 presets = {"happy": expr(**both("eyeBlink", 1.0), **both("mouthSmile", 1.0), jawOpen=0.45, browInnerUp=0.4), "angry": expr(**both("browDown", 1.0), **both("eyeSquint", 0.6), **both("mouthFrown", 0.9)), "sad": expr(browInnerUp=1.0, **both("mouthFrown", 1.0), **both("eyeSquint", 0.35)),
            "relaxed": expr(**both("eyeSquint", 0.9), **both("mouthSmile", 0.7)), "surprised": expr(**both("eyeWide", 1.0), browInnerUp=1.0, **both("browOuterUp", 1.0), mouthFunnel=0.8, jawOpen=0.3), "blink": expr(**both("eyeBlink", 1.0)), "blinkLeft": expr(eyeBlinkLeft=1.0), "blinkRight": expr(eyeBlinkRight=1.0),
            "aa": expr(jawOpen=0.85), "ih": expr(jawOpen=0.2, **both("mouthStretch", 0.8)), "ou": expr(mouthPucker=1.0, jawOpen=0.15), "ee": expr(jawOpen=0.4, **both("mouthStretch", 0.6)), "oh": expr(mouthFunnel=0.9, jawOpen=0.35)}
+# The eyes turn about a point 0.3 m behind the face, so one degree is 5 mm on it: this keeps them within their sockets, half an eye wide.
+LOOK = {"rangeMap" + k: {"inputMaxValue": 30.0, "outputScale": v} for k, v in (("HorizontalInner", 3.4), ("HorizontalOuter", 3.4), ("VerticalDown", 2.6), ("VerticalUp", 2.6))}
 spring = lambda name, bones, k, drag: {"name": name, "joints": [{"node": BI[b], "stiffness": k, "gravityPower": 0.0, "gravityDir": [0, -1, 0], "dragForce": drag, "hitRadius": 0.01} for b in bones]}
 gltf = {"asset": {"version": "2.0", "generator": "spudtuber tools/make_spud.py"}, "scene": 0, "scenes": [{"nodes": [0] + mesh_nodes}], "nodes": nodes, "meshes": [m for m, _ in meshes], "skins": [skin], "materials": materials,
         "textures": [{"source": i, "sampler": 0} for i in range(len(images))], "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 33071}], "images": images, "accessors": acc, "bufferViews": views,
         "extensionsUsed": ["VRMC_vrm", "VRMC_springBone", "VRMC_materials_mtoon", "KHR_materials_unlit"],
         "extensions": {"VRMC_vrm": {"specVersion": "1.0", "meta": {"name": "Spud", "authors": ["spudtuber"], "licenseUrl": "https://vrm.dev/licenses/1.0/", "copyrightInformation": "CC0 1.0", "avatarPermission": "everyone", "commercialUsage": "corporation", "creditNotation": "unnecessary", "allowRedistribution": True, "modification": "allowModificationRedistribution"},
-                                     "humanoid": {"humanBones": {h: {"node": i} for i, (_, _, _, h) in enumerate(BONES) if h}}, "expressions": {"preset": presets}, "lookAt": {"type": "bone", "offsetFromHeadBone": [0, 0.08, 0.2]}},
+                                     "humanoid": {"humanBones": {h: {"node": i} for i, (_, _, _, h) in enumerate(BONES) if h}}, "expressions": {"preset": presets}, "lookAt": {"type": "bone", "offsetFromHeadBone": [0, 0.08, 0.2], **LOOK}},
                        "VRMC_springBone": {"specVersion": "1.0", "springs": [spring("sprout", ["sprout1", "sprout2", "leaf_l1"], 1.6, 0.25), spring("leaf left", ["leaf_l1", "leaf_l2", "leaf_l3"], 0.9, 0.3), spring("leaf right", ["leaf_r1", "leaf_r2", "leaf_r3"], 0.9, 0.3)]}}}
 while len(blob) % 4: blob.append(0)
 gltf["buffers"] = [{"byteLength": len(blob)}]; js = json.dumps(gltf, separators=(",", ":")).encode(); js += b" " * (-len(js) % 4)

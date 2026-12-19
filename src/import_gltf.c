@@ -587,6 +587,9 @@ static void load_vrm0(Ctx* c, const Json* vrm) {
     free(first);
     const Json* fp = json_get(vrm, "firstPerson");
     a->eye_offset = v3_scale(xyz(json_get(fp, "firstPersonBoneOffset"), v3(0, 0, 0)), off_flip);
+    if (!str_ieq(json_str(fp, "lookAtTypeName", ""), "BlendShape"))
+        a->eye_range = (vec2){maxf(json_f(json_get(fp, "lookAtVerticalUp"), "yRange", 0), json_f(json_get(fp, "lookAtVerticalDown"), "yRange", 0)),
+                              maxf(json_f(json_get(fp, "lookAtHorizontalInner"), "yRange", 0), json_f(json_get(fp, "lookAtHorizontalOuter"), "yRange", 0))};
 }
 static void load_vrm1(Ctx* c, const Json* vrm, const Json* springs) {
     Avatar* a = c->a;
@@ -651,7 +654,10 @@ static void load_vrm1(Ctx* c, const Json* vrm, const Json* springs) {
         }
     }
     free(map);
-    const Json* lo = json_get(json_get(vrm, "lookAt"), "offsetFromHeadBone");
+    const Json *la = json_get(vrm, "lookAt"), *lo = json_get(la, "offsetFromHeadBone");
+    if (!str_ieq(json_str(la, "type", ""), "expression"))
+        a->eye_range = (vec2){maxf(json_f(json_get(la, "rangeMapVerticalUp"), "outputScale", 0), json_f(json_get(la, "rangeMapVerticalDown"), "outputScale", 0)),
+                              maxf(json_f(json_get(la, "rangeMapHorizontalInner"), "outputScale", 0), json_f(json_get(la, "rangeMapHorizontalOuter"), "outputScale", 0))};
     if (json_len(lo) == 3) a->eye_offset = flip_v(c, v3((float)json_num(json_at(lo, 0), 0), (float)json_num(json_at(lo, 1), 0), (float)json_num(json_at(lo, 2), 0)));
 }
 
