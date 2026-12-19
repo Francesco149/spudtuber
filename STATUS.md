@@ -1,7 +1,9 @@
 # Status
 
-2026-12-19: first version, 0.1.0, Windows. Not published yet: the owner tries it with a real webcam first, then the repo
-goes public.
+2026-12-19: 0.1.1, Windows. Not published yet: the owner tries it with a real webcam first, then the repo goes public.
+
+0.1.1, after the owner's first try: steady eyes with a limit for each avatar, loose feet, mirror on (the import from Warudo
+had turned it off by misreading its tracker), camera picture off, resting poses kept for each avatar.
 
 ## Works (checked how)
 
@@ -10,6 +12,8 @@ goes public.
 - Face tracking against official MediaPipe: same results within its own noise. 3 ms a frame on a desktop, 8 to 10 ms on a laptop
   that clocks down.
 - Pendulums against MuJoCo: within 0.4% of the swing.
+- Eyes: 0.19 degrees of shake on a filmed face (0.1.0: 1.57; Warudo's way of smoothing: 0.56), a glance in 100 ms.
+- Resting poses on five avatars from 0.3 to 1.6 m, with skirt, coat, T-shirt and potato (pictures).
 - Cloth: no jitter at rest (under 0.002 mm a frame), finite and still again after violent motion at 20 to 144 fps.
 - Cameras: OBS Virtual Camera (NV12 1080p), a laptop webcam (YUY2), the PS3 Eye driver.
 - Spout: a separate program opens the shared picture, alpha is right.
@@ -18,8 +22,7 @@ goes public.
 
 ## Not checked
 
-- A live person in front of a real webcam: feel, calibration, default gains, and whether an imported "not mirrored" matches what
-  Warudo showed.
+- 0.1.1 with a live person: the eyes were measured on a video of a face with added camera noise, not on a real webcam.
 - A real microphone and a human voice (synthetic voices: 80% of 12 ms frames right on voices it never heard).
 - OBS itself receiving the picture (the Spout side is tested without it).
 - A real PC from before AVX2, or with a D3D 10 graphics chip.

@@ -14,7 +14,7 @@ config.json <-> config.c <- warudo_scene.c
 |---|---|
 | `base.h` | conventions (Unity's: left-handed, +Z forward, degrees in Z-X-Y order), math, files, log |
 | `avatar.h` | the one avatar format every importer fills and everything else reads |
-| `rig.c` | tracking to pose. Works on a normalised skeleton, so bone orientation in the file does not matter. Neutral pose, gains, body follow-through, foot IK, look-at, pendulums, idle motion, shape matching by name |
+| `rig.c` | tracking to pose. Works on a normalised skeleton, so bone orientation in the file does not matter. Neutral position, gains, body follow-through, foot IK, look-at, pendulums, idle motion, shape matching by name. Details below |
 | `pendulum.c` | n-link pendulum in joint angles, implicit springs |
 | `cloth.c` | position-based dynamics: bone chains, springs, mesh cloth on a thinned copy of the mesh, VRM springs. Strengths are per step at 90 Hz and converted to the real step |
 | `render.c`, `shaders/` | sokol_gfx; skinning from a bone texture, toon shading, outlines, bloom, FXAA, composite. Scene in linear light, premultiplied alpha |
@@ -24,6 +24,21 @@ config.json <-> config.c <- warudo_scene.c
 | `capture.c`, `win_camera.cpp` | DirectShow, because it sees webcams, OBS Virtual Camera and odd drivers alike; `file:x.y4m` plays a video instead |
 | `win_audio.cpp`, `win_share.cpp` | WASAPI microphone, Spout sender |
 | `ui.cpp` | the panel, Dear ImGui |
+
+## Eyes, feet and the resting pose
+
+- **Gaze** is counted in units: 1 is as far as this avatar's eyes go (`Avatar.eye_range`, from a VRM's look-at settings, at most
+  12 degrees sideways and 10 up and down). Tracked, idle and look-at-the-camera gaze add up and ease into that limit, so
+  eyes never leave their sockets. Neutral is whatever you looked at during calibration.
+- **Steady eyes**: a follower that is slow for small errors, which are mostly the tracker's noise, and quick for large ones
+  (`calm()`); it waits while the lids are closed. Lids and brows the same. `tests/track/eyes_test.c` measures it: a fifth of
+  a degree of shake where a plain 0.06 s damper has half a degree, and a glance still arrives in 100 ms.
+- **Loose feet** (the default): the hips follow the head, the feet follow the hips a moment later. Planted feet are the other
+  mode: the hips then never go further than the legs reach.
+- **Arms** hang from the avatar's own T- or A-pose at the angle asked for, or at the first angle where elbow, forearm and hand
+  clear the body (`measure_body()`: how far hips, shirt and skirt reach sideways at each height and depth).
+- **Poses** belong to avatars: the open one's is in `config.json` under `pose` and `bone_offsets`, the others in `poses`.
+- **A changed default** needs a new `VERSION` in config.c and `since` on its field; otherwise old files keep the old default.
 
 ## Testing without a person
 
@@ -40,7 +55,7 @@ SPUDTUBER_D3D=10 | warp           force a D3D10-class device or the software ras
 SPUD_TRACK_CPU=sse2 | avx         force older CPU kernels
 ```
 
-`tests/`: tracker against MediaPipe, importer against UnityPy plus fuzzing, lip sync on a .wav, physics, a Spout receiver.
+`tests/`: tracker against MediaPipe, steadiness of the eyes, importer against UnityPy plus fuzzing, lip sync on a .wav, physics, a Spout receiver.
 
 ## Regenerating files
 

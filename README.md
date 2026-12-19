@@ -13,6 +13,8 @@ everything else that should swing does. One 6 MB program, no installer, no accou
   scene. Warudo itself is not touched.
 - **Face tracking built in**: Google MediaPipe's face model on a tiny runtime written for this app. About 3 ms a frame on
   one CPU core, no graphics card needed. Same 52 face shapes and head pose as MediaPipe.
+- **Stands the way you like**: five resting poses to start from, sliders for arms, hands and legs, and arms that stop where
+  this avatar's skirt or shirt begins. Each avatar keeps its own.
 - **Lip sync** from the microphone, without calibration, alone or together with the camera.
 - **Jiggle**: bone and mesh cloth, soft springs, VRM spring bones, colliders, wind, and pendulums for loose arms and bouncy
   eyes.
@@ -24,7 +26,7 @@ Windows 10 and 11, 64 bit. Linux and macOS are planned; the code already runs on
 ## Start
 
 1. Unpack the zip anywhere and run `spudtuber.exe`.
-2. Look at the camera for a second. Spud follows you.
+2. Look at your screen for a second, as you do when streaming. Spud follows you, like a mirror.
 3. Drop your avatar on the window, or pick it on the **Avatar** page.
 
 `Tab` hides the panel. Drag turns the view, right drag moves it, the wheel zooms, `F` resets it. `C` sets your neutral
