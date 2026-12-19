@@ -35,7 +35,7 @@ bool render_set_background_image(const uint8_t* rgba, int w, int h); // NULL cle
 // draws the scene at w x h (output pixels); call once per frame before any composite
 void render_scene(const Pose* pose, const RenderCamera* cam, const RenderSettings* s, int w, int h);
 // fullscreen draw into the current pass; format/samples must match the pass
-void render_composite(const RenderSettings* s, int pixel_format, bool premultiplied, bool opaque, bool checker);
+void render_composite(const RenderSettings* s, int pixel_format, bool premultiplied, bool opaque, bool checker, float pan); // pan: fraction of the width the picture moves right
 const RenderStats* render_stats(void);
 const char* render_gpu_name(void);
 
@@ -43,7 +43,7 @@ const char* render_gpu_name(void);
 typedef struct RenderOutput RenderOutput;
 RenderOutput* render_output_create(int w, int h);
 const void* render_output_native(const RenderOutput* o);     // the ID3D11Texture2D, NULL elsewhere
-void render_output_draw(RenderOutput* o, const RenderSettings* s, bool premultiplied, bool opaque);
+void render_output_draw(RenderOutput* o, const RenderSettings* s, bool premultiplied, bool opaque, void (*over)(void)); // over: more drawing on top
 bool render_output_read(RenderOutput* o, uint8_t* bgra);    // after sg_commit; slow, for screenshots and tests
 void render_output_destroy(RenderOutput* o);
 

@@ -5,6 +5,8 @@
 #include "shaders/avatar.glsl.h"
 #include "shaders/post.glsl.h"
 
+float ui_pan(void); // ui.cpp
+
 #define BONES_PER_ROW 340 // must match avatar.glsl
 
 typedef struct GStatic { float uv[2]; uint16_t joint[4]; uint8_t weight[4]; } GStatic; // 20 bytes
@@ -450,14 +452,14 @@ void render_scene(const Pose* pose, const RenderCamera* cam, const RenderSetting
     R.stats.ms_cpu = (float)((time_now() - t0) * 1000);
 }
 
-void render_composite(const RenderSettings* s, int format, bool premultiplied, bool opaque, bool checker) {
+void render_composite(const RenderSettings* s, int format, bool premultiplied, bool opaque, bool checker, float pan) {
     sg_pipeline pip = {0};
     for (int i = 0; i < ARRAY_LEN(R.pip_comp); i++) {
         if (!R.pip_comp[i].id) { R.pip_comp[i] = full_pipeline(R.sh_comp, (sg_pixel_format)format, SG_PIXELFORMAT_NONE, 1, false, "composite"); R.comp_format[i] = format; }
         if (R.comp_format[i] == format) { pip = R.pip_comp[i]; break; }
     }
     comp_params_t p = {.adjust = {s->brightness, s->contrast, s->saturation, s->bloom ? s->bloom_strength : 0},
-                       .texel = {1.0f / (float)R.w, 1.0f / (float)R.h, R.soften, checker}, .opts = {premultiplied, opaque, 12, 0}};
+                       .texel = {1.0f / (float)R.w, 1.0f / (float)R.h, R.soften, checker}, .opts = {premultiplied, opaque, 12, pan}};
     sg_apply_pipeline(pip);
     sg_apply_bindings(&(sg_bindings){.views = {[VIEW_src_tex] = R.v_scene, [VIEW_bloom_tex] = s->bloom ? R.v_bloom[0] : R.v_white}, .samplers[SMP_src_smp] = R.smp_clamp});
     sg_apply_uniforms(UB_comp_params, &SG_RANGE(p));
@@ -477,9 +479,10 @@ RenderOutput* render_output_create(int w, int h) {
     if (sg_query_view_state(o->view) != SG_RESOURCESTATE_VALID) { render_output_destroy(o); return NULL; }
     return o;
 }
-void render_output_draw(RenderOutput* o, const RenderSettings* s, bool premultiplied, bool opaque) {
+void render_output_draw(RenderOutput* o, const RenderSettings* s, bool premultiplied, bool opaque, void (*over)(void)) {
     sg_begin_pass(&(sg_pass){.action.colors[0].load_action = SG_LOADACTION_DONTCARE, .attachments.colors[0] = o->view});
-    render_composite(s, SG_PIXELFORMAT_BGRA8, premultiplied, opaque, false);
+    render_composite(s, SG_PIXELFORMAT_BGRA8, premultiplied, opaque, false, over ? ui_pan() : 0);
+    if (over) over();
     sg_end_pass();
 }
 bool gpu_read_texture(sg_image img, int w, int h, uint8_t* bgra); // platform file

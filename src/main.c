@@ -28,7 +28,7 @@ static struct {
     RenderOutput* share; SharedOutput* shared; int share_w, share_h;
     char bg_path[1024];
     double last, fps_t; int fps_n; double work;
-    int drag_button;
+    int drag_button; bool shot_panel;
     // command line
     char shot[1024]; int shot_frame, frame; double bench; double bench_start; char cli_avatar[1024], cli_scene[256], cli_camera[512], cli_config[1024]; bool temp_config; int w, h;
     double b_track, b_cloth, b_render, b_total, b_worst; int b_n;
@@ -227,7 +227,7 @@ static void update_share(int w, int h) {
     }
     app.sharing = M.share != NULL;
     if (!M.share) return;
-    render_output_draw(M.share, &app.cfg.render, true, app.cfg.render.bg_type != BG_TRANSPARENT);
+    render_output_draw(M.share, &app.cfg.render, true, app.cfg.render.bg_type != BG_TRANSPARENT, NULL);
 }
 static void write_png(void* user, void* data, int size) { file_write((const char*)user, data, (size_t)size); }
 void app_screenshot(void) {
@@ -236,7 +236,7 @@ void app_screenshot(void) {
 static void take_shot(int w, int h) { // draw now, read back after the commit
     if (!*M.shot_path) return;
     M.shot_out = render_output_create(w, h);
-    if (M.shot_out) render_output_draw(M.shot_out, &app.cfg.render, false, app.cfg.render.bg_type != BG_TRANSPARENT);
+    if (M.shot_out) render_output_draw(M.shot_out, &app.cfg.render, false, app.cfg.render.bg_type != BG_TRANSPARENT, M.shot_panel ? ui_draw : NULL);
 }
 static void save_shot(int w, int h) {
     if (!M.shot_out) { M.shot_path[0] = 0; return; }
@@ -369,12 +369,12 @@ static void frame(void) {
     render_scene(app.pose, &app.cam, &app.cfg.render, w, h);
     update_share(w, h);
     if (*M.shot && app.avatar && app.load == LOAD_IDLE && M.bench <= 0 && ++M.frame >= M.shot_frame) { str_copy(M.shot_path, sizeof M.shot_path, M.shot); M.shot[0] = 0; M.shot_frame = -1; }
-    take_shot(w, h);
     if (!app.no_ui) ui_frame(w, h, dt);
+    take_shot(w, h);
     sg_begin_pass(&(sg_pass){.action.colors[0].load_action = SG_LOADACTION_DONTCARE, .swapchain = sglue_swapchain()});
     bool see_through = app.cfg.render.bg_type == BG_TRANSPARENT;
-    render_composite(&app.cfg.render, (int)sglue_swapchain().color_format, true, !see_through, see_through && app.panel);
-    if (!app.no_ui) ui_draw();
+    render_composite(&app.cfg.render, (int)sglue_swapchain().color_format, true, !see_through, see_through && app.panel, app.no_ui ? 0 : ui_pan());
+    if (!app.no_ui && !(M.shot_out && M.shot_panel)) ui_draw();
     sg_end_pass();
     sg_commit();
     if (M.share) shared_output_publish(M.shared, render_output_native(M.share));
@@ -473,6 +473,7 @@ sapp_desc sokol_main(int argc, char* argv[]) {
         else if (!strcmp(a, "--size")) { sscanf(v, "%dx%d", &M.w, &M.h); i++; }
         else if (!strcmp(a, "--quality")) { str_copy(quality, sizeof quality, v); i++; }
         else if (!strcmp(a, "--demo")) app.test_motion = true;
+        else if (!strcmp(a, "--shot-panel")) { M.shot_panel = true; app.tab = 100 + atoi(v); i++; } // the picture includes the panel, at this tab
         else if (!strcmp(a, "--no-panel")) app.no_ui = true;
         else if (a[0] != '-') str_copy(M.cli_avatar, sizeof M.cli_avatar, a); // a file dropped on the program
     }

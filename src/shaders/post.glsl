@@ -64,7 +64,7 @@ void main() { // 9-tap gaussian in 5 bilinear fetches
 layout(binding=0) uniform comp_params {
     vec4 adjust;     // x brightness, y contrast, z saturation, w bloom strength
     vec4 texel;      // xy source texel size, z 1 = fxaa, w 1 = show a checkerboard behind transparency
-    vec4 opts;       // x 1 = premultiplied alpha out, 0 = straight; y 1 = force opaque; z checker size in px
+    vec4 opts;       // x 1 = premultiplied alpha out, 0 = straight; y 1 = force opaque; z checker size in px, w pan to the right
 };
 layout(binding=0) uniform texture2D src_tex;
 layout(binding=0) uniform sampler src_smp;
@@ -75,23 +75,24 @@ vec3 to_srgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0031308))
 vec4 fetch(vec2 p) { return textureLod(sampler2D(src_tex, src_smp), p, 0.0); }
 float luma(vec4 c) { return sqrt(dot(c.rgb, vec3(0.299, 0.587, 0.114))) + c.a * 0.5; } // alpha edges count too
 void main() {
-    vec4 c = fetch(uv);
+    vec2 at = vec2(uv.x - opts.w, uv.y);
+    vec4 c = fetch(at);
     if (texel.z > 0.5) { // small FXAA for when multisampling is off
         vec2 t = texel.xy;
-        float m = luma(c), nw = luma(fetch(uv + vec2(-t.x, -t.y))), ne = luma(fetch(uv + vec2(t.x, -t.y)));
-        float sw = luma(fetch(uv + vec2(-t.x, t.y))), se = luma(fetch(uv + vec2(t.x, t.y)));
+        float m = luma(c), nw = luma(fetch(at + vec2(-t.x, -t.y))), ne = luma(fetch(at + vec2(t.x, -t.y)));
+        float sw = luma(fetch(at + vec2(-t.x, t.y))), se = luma(fetch(at + vec2(t.x, t.y)));
         float lo = min(m, min(min(nw, ne), min(sw, se))), hi = max(m, max(max(nw, ne), max(sw, se)));
         if (hi - lo > max(0.04, hi * 0.1)) {
             vec2 d = vec2(-((nw + ne) - (sw + se)), (nw + sw) - (ne + se));
             float r = 1.0 / (min(abs(d.x), abs(d.y)) + max((nw + ne + sw + se) * 0.03125, 0.0078));
             d = clamp(d * r, vec2(-8.0), vec2(8.0)) * t;
-            vec4 a = 0.5 * (fetch(uv + d * (1.0 / 3.0 - 0.5)) + fetch(uv + d * (2.0 / 3.0 - 0.5)));
-            vec4 b = a * 0.5 + 0.25 * (fetch(uv - d * 0.5) + fetch(uv + d * 0.5));
+            vec4 a = 0.5 * (fetch(at + d * (1.0 / 3.0 - 0.5)) + fetch(at + d * (2.0 / 3.0 - 0.5)));
+            vec4 b = a * 0.5 + 0.25 * (fetch(at - d * 0.5) + fetch(at + d * 0.5));
             float lb = luma(b);
             c = (lb < lo || lb > hi) ? a : b;
         }
     }
-    vec3 bloom = adjust.w > 0.0 ? textureLod(sampler2D(bloom_tex, src_smp), uv, 0.0).rgb * adjust.w : vec3(0.0);
+    vec3 bloom = adjust.w > 0.0 ? textureLod(sampler2D(bloom_tex, src_smp), at, 0.0).rgb * adjust.w : vec3(0.0);
     c.rgb += bloom;
     c.a = clamp(max(c.a, max(bloom.r, max(bloom.g, bloom.b))), 0.0, 1.0); // glow stays visible over nothing
     vec3 s = to_srgb(clamp(c.rgb / max(c.a, 1e-4), 0.0, 1.0));

@@ -54,6 +54,7 @@ void app_restart_mic(void);
 void ui_init(void);
 void ui_frame(int w, int h, double dt);
 void ui_draw(void);
+float ui_pan(void);                          // how far the picture moves over so the panel does not cover the avatar
 bool ui_event(const void* sapp_event);       // true = the panel used it
 void ui_shutdown(void);
 

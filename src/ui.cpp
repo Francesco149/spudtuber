@@ -41,8 +41,8 @@ static void style(float scale) {
     c[ImGuiCol_Header] = ImVec4(1, 1, 1, 0.07f);
     c[ImGuiCol_HeaderHovered] = ImVec4(0.98f, 0.76f, 0.35f, 0.25f);
     c[ImGuiCol_HeaderActive] = ImVec4(0.98f, 0.76f, 0.35f, 0.35f);
-    c[ImGuiCol_SliderGrab] = ImVec4(0.98f, 0.76f, 0.35f, 0.85f);
-    c[ImGuiCol_SliderGrabActive] = ACCENT;
+    c[ImGuiCol_SliderGrab] = ImVec4(0.98f, 0.76f, 0.35f, 0.5f); // see-through: the number is drawn over it
+    c[ImGuiCol_SliderGrabActive] = ImVec4(0.98f, 0.76f, 0.35f, 0.75f);
     c[ImGuiCol_CheckMark] = ACCENT;
     c[ImGuiCol_Tab] = ImVec4(1, 1, 1, 0.05f);
     c[ImGuiCol_TabHovered] = ImVec4(0.98f, 0.76f, 0.35f, 0.35f);
@@ -410,9 +410,9 @@ static void tab_voice() {
     if (choice("Mouth follows", &c.rig.mouth_source, src, 3, "Both: the camera moves the mouth and your voice fills in what it misses")) app_restart_mic();
     if (c.rig.mouth_source == MOUTH_CAMERA) { note("The microphone is not used."); return; }
     label("Microphone");
-    if (ImGui::BeginCombo("##mic", *c.mic ? c.mic : "Windows' default")) {
+    if (ImGui::BeginCombo("##mic", *c.mic ? c.mic : "System default")) {
         if (ImGui::IsWindowAppearing()) app.mic_count = mic_list(app.mics, ARRAY_LEN(app.mics));
-        if (ImGui::Selectable("Windows' default", !*c.mic)) { c.mic[0] = 0; app_restart_mic(); touched(true); }
+        if (ImGui::Selectable("System default", !*c.mic)) { c.mic[0] = 0; app_restart_mic(); touched(true); }
         for (int i = 0; i < app.mic_count; i++) {
             ImGui::PushID(i);
             if (ImGui::Selectable(app.mics[i].name, str_ieq(app.mics[i].name, c.mic))) { str_copy(c.mic, sizeof c.mic, app.mics[i].name); app_restart_mic(); touched(true); }
@@ -616,21 +616,27 @@ void ui_frame(int w, int h, double dt) {
         if (ImGui::SmallButton("Hide")) app.panel = false;
         tip("Tab shows and hides this panel");
         ImGui::Spacing();
-        if (ImGui::BeginTabBar("tabs", ImGuiTabBarFlags_FittingPolicyShrink | ImGuiTabBarFlags_NoTooltip)) {
-            struct Tab { const char* name; void (*fn)(); };
-            static const Tab tabs[] = {{"Avatar", tab_avatar}, {"Face", tab_face}, {"Voice", tab_voice}, {"Motion", tab_motion}, {"Jiggle", tab_jiggle}, {"Look", tab_look}, {"OBS", tab_stream}, {"Speed", tab_speed}};
-            for (int i = 0; i < ARRAY_LEN(tabs); i++)
-                if (ImGui::BeginTabItem(tabs[i].name, nullptr, app.tab == 100 + i ? ImGuiTabItemFlags_SetSelected : 0)) {
-                    if (app.tab >= 100) app.tab = app.tab == 100 + i ? i : app.tab; else app.tab = i;
-                    ImGui::BeginChild("page", ImVec2(0, 0), ImGuiChildFlags_None);
-                    ImGui::Spacing();
-                    tabs[i].fn();
-                    ImGui::Spacing();
-                    ImGui::EndChild();
-                    ImGui::EndTabItem();
-                }
-            ImGui::EndTabBar();
+        struct Page { const char* name; void (*fn)(); };
+        static const Page pages[] = {{"Avatar", tab_avatar}, {"Face", tab_face}, {"Voice", tab_voice}, {"Motion", tab_motion}, {"Jiggle", tab_jiggle}, {"Look", tab_look}, {"OBS", tab_stream}, {"Speed", tab_speed}};
+        if (app.tab >= ARRAY_LEN(pages)) app.tab %= 100;
+        float gap = 5 * g_scale, bw = (ImGui::GetContentRegionAvail().x - gap * 3) / 4; // two rows of four
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(gap, gap));
+        for (int i = 0; i < ARRAY_LEN(pages); i++) {
+            if (i % 4) ImGui::SameLine();
+            bool on = app.tab == i;
+            ImGui::PushStyleColor(ImGuiCol_Button, on ? ImVec4(ACCENT.x, ACCENT.y, ACCENT.z, 0.42f) : ImVec4(1, 1, 1, 0.06f));
+            if (ImGui::Button(pages[i].name, ImVec2(bw, 0))) app.tab = i;
+            ImGui::PopStyleColor();
         }
+        ImGui::PopStyleVar();
+        ImGui::Spacing();
+        ImGui::PushID(app.tab); // each page keeps its own scroll position
+        ImGui::BeginChild("page", ImVec2(0, 0), ImGuiChildFlags_None);
+        ImGui::Spacing();
+        pages[app.tab].fn();
+        ImGui::Spacing();
+        ImGui::EndChild();
+        ImGui::PopID();
         ImGui::End();
     }
     const ImGuiWindowFlags card = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
@@ -682,3 +688,7 @@ void ui_frame(int w, int h, double dt) {
     simgui_flush(); // uploads, so it has to happen outside a pass
 }
 void ui_draw(void) { simgui_draw(); }
+float ui_pan(void) {
+    float w = ImGui::GetIO().DisplaySize.x, pw = minf(372 * g_scale, w - 16);
+    return w > pw * 1.6f ? clampf((g_panel_x + pw) / w * 0.5f, 0, 0.4f) : 0;
+}
