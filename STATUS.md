@@ -3,12 +3,12 @@
 2026-12-20: 0.1.7, Windows. 0.1.3 was the first public release; the owner uses it with a real webcam and their own avatar.
 
 0.1.7: 0.1.6 cured the processor's half (1.6 ms of work for a picture), but the owner's PC still fell to 1 to 4 pictures a second: an integrated AMD chip
-kept busy by a game. High now also takes the real-time class of the graphics scheduler. Seen on an integrated Intel chip only; AMD: to be
-confirmed by the owner.
+kept busy by a game. High now also takes the real-time class of the graphics scheduler. Measured on an integrated Intel chip; the owner confirmed
+it on the AMD one (2026-12-20): smooth behind the game.
 
 0.1.6: 0.1.5 still froze for the owner (300 to 1000 ms of work for a picture, gone when the window has the focus). Cause found with a program in front that
 runs at High or has time-critical threads: the app's threads now join Windows' multimedia scheduler, the graphics driver starts no
-helpers, and the log says where a picture got stuck. The owner's own PC and game: to be confirmed.
+helpers, and the log says where a picture got stuck.
 
 0.1.5: stays at its frame rate when another program is in front and the processor is busy (the owner saw it freeze): *Priority* on the
 Speed page, High by default and kept there; no slowdown while minimised.
@@ -52,7 +52,7 @@ had turned it off by misreading its tracker), camera picture off, resting poses 
 
 ## Not checked
 
-- Graphics priority on AMD chips, and on NVIDIA cards without hardware scheduling.
+- Graphics priority on NVIDIA cards without hardware scheduling.
 - What asking Windows to leave timers and fast cores alone does by itself: not measured apart from the rest.
 - A real microphone and a human voice (synthetic voices: 80% of 12 ms frames right on voices it never heard).
 - OBS itself receiving the picture (the Spout side is tested without it).
