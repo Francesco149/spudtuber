@@ -25,7 +25,7 @@ https://github.com/user-attachments/assets/ac6bee34-4855-4ae5-834b-cd2688f30f66
 - **Jiggle**: bone and mesh cloth, soft springs, VRM spring bones, colliders, wind, and pendulums for loose arms and bouncy
   eyes.
 - **Into OBS** with a see-through background, through Spout or plain Game Capture.
-- **Stays smooth behind a game**: it keeps its frame rate when another program is in front and the processor is busy.
+- **Stays smooth behind a game**: it keeps its frame rate when another program is in front and the processor or the graphics chip is busy.
   *Priority* on the Speed page decides who goes first.
 - **Runs on weak PCs**: four presets from Potato to High; any graphics chip with Direct3D 10 (2008 on), or none at all.
 
@@ -69,8 +69,8 @@ Measured with a 39,000 triangle avatar with 7 cloth parts, tracking a face all t
 Eight minutes on the laptop at Medium: 60 frames a second throughout, longest frame 19 ms, memory unchanged.
 
 Behind a program that keeps every core of the desktop busy: 60 frames a second, longest frame 18 ms, at the default *High*
-priority, even when that program runs at high priority itself. At *Normal*: 26 frames a second with freezes of a quarter of a second. A game that leaves the graphics card no
-time at all still costs frames: give it a frame limit.
+priority, even when that program runs at high priority itself. At *Normal*: 26 frames a second with freezes of a quarter of a second. The same beside a game-like load that keeps
+the laptop's graphics chip busy: 60 on screen at *High*, 15 to 31 without it.
 
 ## Privacy
 

@@ -1,6 +1,6 @@
 # Needs a compiler with #embed: clang 19+, gcc 15+ or zig. See README.md "Building".
 cmake_minimum_required(VERSION 3.20)
-project(spudtuber VERSION 0.1.6 LANGUAGES C CXX)
+project(spudtuber VERSION 0.1.7 LANGUAGES C CXX)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_EXTENSIONS OFF)

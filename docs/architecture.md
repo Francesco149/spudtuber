@@ -76,13 +76,17 @@ window was in front and every core busy.
   rank. The scheduler without this still hung for 2.4 s.
 - **Stall report** (`watch_stalls()`): a picture that takes over 80 ms longer than it should says in the log where it was and how long the processor
   really worked. "screen" is Present, so the graphics chip; "sleep", or any other part with little processor time, is waiting for a turn.
-- A graphics chip with no time left (a game without a frame limit) still costs pictures: 35 to 40 a second beside a game at 34. A higher
-  graphics priority (`SetGPUThreadPriority`, the process class), reserved graphics memory and Present without waiting changed next to nothing.
+- **Graphics priority** (`gpu_rank()`), part of High too: the chip has its own queue. Behind a game that keeps it busy, a picture waits until
+  all the game has handed over is drawn (and focusing our window helps, probably because many games draw less then). The real-time class goes first, "high" changes nothing (integrated
+  Intel chip: 31 pictures a second on screen with normal or high, 60 with real-time, the game 25 to 24). No administrator
+  needed. NVIDIA cards with hardware scheduling get "high", as in OBS, and share fairly by themselves.
+- Nothing can interrupt a game that hands over a whole picture as one piece: then everybody, the desktop too, gets one turn a picture.
+  `busy.cpp` does that without `split`; measure graphics priorities with it.
 - `platform_steady()` asks Windows not to take exact timers and fast cores away while the window is covered or minimised.
   Windows documents that it may; its share was not measured apart from the rest.
 - sokol slept 16 ms more for every picture while minimised; `tools/patch_sokol.py` takes that out (a limit of 120 gave 60).
 - `tests/win/busy.cpp` is the busy program: run it beside `--bench`. Look at the late pictures, not at the average. Try
-  `high` and `rank 15`, not only plain busy threads.
+  `high` and `rank 15`, not only plain busy threads, and look at its own pictures a second: at 0 the graphics load never ran.
 
 ## Testing without a person
 
