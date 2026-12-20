@@ -1,6 +1,9 @@
 # Status
 
-2026-12-20: 0.1.4, Windows. 0.1.3 was the first public release; the owner uses it with a real webcam and their own avatar.
+2026-12-20: 0.1.5, Windows. 0.1.3 was the first public release; the owner uses it with a real webcam and their own avatar.
+
+0.1.5: stays at its frame rate when another program is in front and the processor is busy (the owner saw it freeze): *Priority* on the
+Speed page, High by default and kept there; no slowdown while minimised.
 
 0.1.4: head and eyelids stay calm while the face is turned far away (a lost face is held, nonsense is ignored, the near eye leads),
 *Blink smoothing* and *When turned away* as settings; the inside of a hat is solid without outlines too.
@@ -31,8 +34,14 @@ had turned it off by misreading its tracker), camera picture off, resting poses 
 - D3D 11, a forced D3D 10.0 device, and no graphics driver at all (software, 34 fps on Potato).
 - 12,000 damaged glTF files and 23,000 damaged `.warudo` files under sanitizers.
 
+- Behind a busy program (`tests/win/busy.cpp`), beside, covered and minimised. Desktop, Windows 11, one or two busy threads for each core, with
+  and without a busy graphics chip: 60 fps, no late picture (0.1.4: 12 to 26 fps, freezes up to 500 ms). Laptop with fast and slow cores,
+  Windows 10: 60 fps, at worst one late picture in 420 (0.1.4: 56).
+- The priority comes back within a second after another program changed it.
+
 ## Not checked
 
+- What asking Windows to leave timers and fast cores alone does by itself: not measured apart from the rest.
 - A real microphone and a human voice (synthetic voices: 80% of 12 ms frames right on voices it never heard).
 - OBS itself receiving the picture (the Spout side is tested without it).
 - A real PC from before AVX2, or with a D3D 10 graphics chip.

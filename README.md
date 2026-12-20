@@ -25,6 +25,8 @@ https://github.com/user-attachments/assets/ac6bee34-4855-4ae5-834b-cd2688f30f66
 - **Jiggle**: bone and mesh cloth, soft springs, VRM spring bones, colliders, wind, and pendulums for loose arms and bouncy
   eyes.
 - **Into OBS** with a see-through background, through Spout or plain Game Capture.
+- **Stays smooth behind a game**: it keeps its frame rate when another program is in front and the processor is busy.
+  *Priority* on the Speed page decides who goes first.
 - **Runs on weak PCs**: four presets from Potato to High; any graphics chip with Direct3D 10 (2008 on), or none at all.
 
 Windows 10 and 11, 64 bit. Linux and macOS are planned; the code already runs on macOS without camera and microphone.
@@ -65,6 +67,9 @@ Measured with a 39,000 triangle avatar with 7 cloth parts, tracking a face all t
 | The laptop without its graphics chip (software drawing) | Potato | 34 | 3.4 cores | 90 MB |
 
 Eight minutes on the laptop at Medium: 60 frames a second throughout, longest frame 19 ms, memory unchanged.
+
+Behind a program that keeps every core of the desktop busy: 60 frames a second, longest frame 18 ms, at the default *High*
+priority. At *Normal*: 26 frames a second with freezes of a quarter of a second.
 
 ## Privacy
 

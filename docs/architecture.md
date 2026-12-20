@@ -59,6 +59,21 @@ config.json <-> config.c <- warudo_scene.c
   (a turning head).
 - `tests/clip_test.c AVATAR MESH COVER` counts the vertices that come out from under a cover while the head moves.
 
+## Behind a busy program
+
+Windows gives the program in front longer turns. One that sleeps between pictures, as this one does, then waits for a whole
+turn of somebody else's thread each time it wakes: 0.1.4 fell to 26 frames a second with freezes of 240 ms as soon as another
+window was in front and every core busy.
+
+- **Priority** (`platform_set_priority()`): High by default, set again twice a second because game boosters and task managers change
+  it. At Above normal 4% of the pictures were still late with one busy thread for each core, 14 to 28% with two; at High none.
+  The app needs about a fifth of one core, so others hardly notice. Without a graphics chip drawing takes several cores: then it
+  stops at Above normal.
+- `platform_steady()` asks Windows not to take exact timers and fast cores away while the window is covered or minimised.
+  Windows documents that it may; its share was not measured apart from the rest.
+- sokol slept 16 ms more for every picture while minimised; `tools/patch_sokol.py` takes that out (a limit of 120 gave 60).
+- `tests/win/busy.cpp` is the busy program: run it beside `--bench`. Look at the late pictures, not at the average.
+
 ## Testing without a person
 
 ```
@@ -74,7 +89,7 @@ SPUDTUBER_D3D=10 | warp           force a D3D10-class device or the software ras
 SPUD_TRACK_CPU=sse2 | avx         force older CPU kernels
 ```
 
-`tests/`: tracker against MediaPipe, steadiness of the eyes, hair through a hat, importer against UnityPy plus fuzzing, lip sync on a .wav, physics, a Spout receiver.
+`tests/`: tracker against MediaPipe, steadiness of the eyes, hair through a hat, importer against UnityPy plus fuzzing, lip sync on a .wav, physics, a Spout receiver, a busy program in front.
 
 ## Regenerating files
 
