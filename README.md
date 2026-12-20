@@ -69,7 +69,8 @@ Measured with a 39,000 triangle avatar with 7 cloth parts, tracking a face all t
 Eight minutes on the laptop at Medium: 60 frames a second throughout, longest frame 19 ms, memory unchanged.
 
 Behind a program that keeps every core of the desktop busy: 60 frames a second, longest frame 18 ms, at the default *High*
-priority. At *Normal*: 26 frames a second with freezes of a quarter of a second.
+priority, even when that program runs at high priority itself. At *Normal*: 26 frames a second with freezes of a quarter of a second. A game that leaves the graphics card no
+time at all still costs frames: give it a frame limit.
 
 ## Privacy
 

@@ -66,13 +66,23 @@ turn of somebody else's thread each time it wakes: 0.1.4 fell to 26 frames a sec
 window was in front and every core busy.
 
 - **Priority** (`platform_set_priority()`): High by default, set again twice a second because game boosters and task managers change
-  it. At Above normal 4% of the pictures were still late with one busy thread for each core, 14 to 28% with two; at High none.
+  it. At Above normal 4% of the pictures were still late with one busy thread for each core, 14 to 28% with two.
   The app needs about a fifth of one core, so others hardly notice. Without a graphics chip drawing takes several cores: then it
   stops at Above normal.
+- **The multimedia scheduler** (`platform_thread_rank()`), part of High: a program in front that runs at High itself, or has
+  time-critical threads, still kept 0.1.5 waiting for 2.5 s at a time (2 to 5 frames a second), and focusing our window cured it, because that adds a
+  little to our rank. Main, tracking, camera and microphone threads now join the scheduler, as sound does, and rank above all of that.
+- **No helper threads in the graphics driver** (`tools/patch_sokol.py`): drawing waited for the driver's own threads, which have no such
+  rank. The scheduler without this still hung for 2.4 s.
+- **Stall report** (`watch_stalls()`): a picture that takes over 80 ms longer than it should says in the log where it was and how long the processor
+  really worked. "screen" is Present, so the graphics chip; "sleep", or any other part with little processor time, is waiting for a turn.
+- A graphics chip with no time left (a game without a frame limit) still costs pictures: 35 to 40 a second beside a game at 34. A higher
+  graphics priority (`SetGPUThreadPriority`, the process class), reserved graphics memory and Present without waiting changed next to nothing.
 - `platform_steady()` asks Windows not to take exact timers and fast cores away while the window is covered or minimised.
   Windows documents that it may; its share was not measured apart from the rest.
 - sokol slept 16 ms more for every picture while minimised; `tools/patch_sokol.py` takes that out (a limit of 120 gave 60).
-- `tests/win/busy.cpp` is the busy program: run it beside `--bench`. Look at the late pictures, not at the average.
+- `tests/win/busy.cpp` is the busy program: run it beside `--bench`. Look at the late pictures, not at the average. Try
+  `high` and `rank 15`, not only plain busy threads.
 
 ## Testing without a person
 

@@ -1,6 +1,10 @@
 # Status
 
-2026-12-20: 0.1.5, Windows. 0.1.3 was the first public release; the owner uses it with a real webcam and their own avatar.
+2026-12-20: 0.1.6, Windows. 0.1.3 was the first public release; the owner uses it with a real webcam and their own avatar.
+
+0.1.6: 0.1.5 still froze for the owner (300 to 1000 ms of work for a picture, gone when the window has the focus). Cause found with a program in front that
+runs at High or has time-critical threads: the app's threads now join Windows' multimedia scheduler, the graphics driver starts no
+helpers, and the log says where a picture got stuck. The owner's own PC and game: to be confirmed.
 
 0.1.5: stays at its frame rate when another program is in front and the processor is busy (the owner saw it freeze): *Priority* on the
 Speed page, High by default and kept there; no slowdown while minimised.
@@ -37,6 +41,8 @@ had turned it off by misreading its tracker), camera picture off, resting poses 
 - Behind a busy program (`tests/win/busy.cpp`), beside, covered and minimised. Desktop, Windows 11, one or two busy threads for each core, with
   and without a busy graphics chip: 60 fps, no late picture (0.1.4: 12 to 26 fps, freezes up to 500 ms). Laptop with fast and slow cores,
   Windows 10: 60 fps, at worst one late picture in 420 (0.1.4: 56).
+- The same with the busy program at High and with time-critical threads, one or two for each core, on the desktop: 60 fps, no late picture (0.1.5: 2 to 5 fps, up
+  to 2.7 s). Laptop: 60 with the program at High, also with its webcam; 56, at worst 40 ms, with two time-critical threads for each core.
 - The priority comes back within a second after another program changed it.
 
 ## Not checked
