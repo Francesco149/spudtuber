@@ -64,6 +64,7 @@ const char* platform_gpu_name(void) {
     if (!*n) str_copy(n, sizeof n, ((__bridge id<MTLDevice>)sg_mtl_device()).name.UTF8String);
     return n;
 }
+double platform_thread_ms(void) { return (double)clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) * 1e-6; }
 float platform_cpu_percent(void) {
     static double t0, c0;
     struct rusage u;
@@ -86,6 +87,9 @@ bool platform_find_warudo(char* out, size_t cap) { // for tests: point SPUDTUBER
     return true;
 }
 void platform_steady(void) {}
+void platform_thread_rank(void) {}
+bool platform_in_front(void) { return NSApp.active; }
+const char* platform_gpu_state(void) { return "unknown"; }
 void platform_set_priority(int level) { (void)level; }
 
 int mic_list(MicDevice* out, int cap) { (void)out; (void)cap; return 0; }

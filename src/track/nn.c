@@ -160,6 +160,7 @@ void nn_pool_barrier(NnPool* p) {
     }
 }
 
+void (*nn_worker_hook)(void);
 #ifdef _WIN32
 static DWORD WINAPI worker_main(LPVOID arg)
 #else
@@ -176,6 +177,7 @@ static void* worker_main(void* arg)
         seen = p->job;
         mutex_unlock(&p->mutex);
         if (quit) return 0;
+        if (nn_worker_hook) nn_worker_hook();
         p->fn(p->ctx, w->tid);
         nn_pool_barrier(p);
     }

@@ -34,6 +34,7 @@ static struct {
     char shot[1024]; int shot_frame, frame; double bench; double bench_start; char cli_avatar[1024], cli_scene[256], cli_camera[512], cli_config[1024]; bool temp_config; int w, h;
     double soak_at, b_track, b_cloth, b_render, b_total, b_worst; int b_n; float b_dt[1 << 15];
     RenderOutput* shot_out; char shot_path[1100];
+    double part[8], part_at, cpu_at, stall_at; int stalls; // where the time of this picture went
     WarudoScene pending_scene; bool have_pending; PoseSettings pending_pose; bool have_pose;
     float demo_yaw;
 } M;
@@ -385,11 +386,33 @@ static void watch_speed(double now) { // called twice a second
     app_notice(false, "Switched to the %s preset to keep it smooth. You can change it on the Speed page.", names[q]);
 }
 static void run_script(double t);
+// A picture that takes far too long says in the log where it was stuck and whether the processor worked or waited.
+enum { P_SCREEN, P_LIMIT, P_INPUT, P_MIC, P_MOVE, P_DRAW, P_SHARE, P_PANEL };
+static void mark(int part) { double t = time_now(); M.part[part] += (t - M.part_at) * 1000; M.part_at = t; }
+static void watch_stalls(double now) {
+    double all = 0, cpu = platform_thread_ms();
+    for (int i = 0; i < ARRAY_LEN(M.part); i++) if (i != P_LIMIT) all += M.part[i];
+    double late = M.part[P_LIMIT] - 1000.0 / maxi(app.cfg.fps, 10); // slept longer than asked
+    if (M.loaded_at && now - M.loaded_at > 2 && (all > 80 || late > 80)) {
+        M.stalls++;
+        if (now > M.stall_at) {
+            const double* p = M.part;
+            log_line("a picture took %.0f ms, processor busy for %.0f: screen %.0f, sleep %.0f, input %.0f, mic %.0f, motion %.0f, draw %.0f, share %.0f, panel %.0f; %d such so far; %s, graphics memory %s", all + maxf((float)late, 0), cpu - M.cpu_at,
+                     p[P_SCREEN], p[P_LIMIT], p[P_INPUT], p[P_MIC], p[P_MOVE], p[P_DRAW], p[P_SHARE], p[P_PANEL], M.stalls, platform_in_front() ? "in front" : "behind another window", platform_gpu_state());
+            M.stall_at = now + 1;
+        }
+    }
+    M.cpu_at = cpu;
+    memset(M.part, 0, sizeof M.part);
+}
 static void frame(void) {
+    mark(P_SCREEN); // since the end of the last one: Present and window messages
+    watch_stalls(time_now());
     // The frame limit keeps its own timetable: on a 144 Hz display 60 is reached by waiting for two or three refreshes
     // in turn, not by rounding every frame the same way.
     double want = 1.0 / maxi(app.cfg.fps, 10), now = time_now();
     if (now < M.next_frame - 0.001) { sleep_ms((int)((M.next_frame - now) * 1000)); now = time_now(); }
+    mark(P_LIMIT);
     M.next_frame = now - M.next_frame > want ? now + want * 0.5 : M.next_frame + want;
     double dt = now - M.last;
     M.last = now;
@@ -400,7 +423,9 @@ static void frame(void) {
                       !app.panel || app.tab % 100 != TAB_FACE ? VIEW_NONE : app.cfg.preview ? VIEW_PICTURE : VIEW_POINTS);
     if (app.test_motion) demo_track(&app.track, now - M.bench_start);
     else if (!tracker_get(&app.track, NULL)) memset(&app.track, 0, sizeof app.track), app.track.head_rot = q_id();
+    mark(P_INPUT);
     update_mic(now);
+    mark(P_MIC);
     memcpy(app.track.vowel, app.vowel, sizeof app.vowel);
     app.track.voice = app.voice;
     update_background();
@@ -410,19 +435,25 @@ static void frame(void) {
         cloth_update(app.cloth, app.pose, &app.cfg.cloth, (float)dt);
     }
     if (!M.minimised && sapp_width() >= 32 && sapp_height() >= 32) { M.view_w = sapp_width(); M.view_h = sapp_height(); }
+    mark(P_MOVE);
     int w = maxi(M.view_w, 32), h = maxi(M.view_h, 32); // a minimised window has no size, but OBS still wants the picture
     render_scene(app.pose, &app.cam, &app.cfg.render, w, h);
+    mark(P_DRAW);
     update_share(w, h);
+    mark(P_SHARE);
     if (*M.shot && app.avatar && app.load == LOAD_IDLE && M.bench <= 0 && ++M.frame >= M.shot_frame) { str_copy(M.shot_path, sizeof M.shot_path, M.shot); M.shot[0] = 0; M.shot_frame = -1; }
     if (!app.no_ui) ui_frame(w, h, dt);
     if (!M.film || (app.avatar && app.load == LOAD_IDLE)) take_shot(w, h);
+    mark(P_PANEL);
     sg_begin_pass(&(sg_pass){.action.colors[0].load_action = SG_LOADACTION_DONTCARE, .swapchain = sglue_swapchain()});
     bool see_through = app.cfg.render.bg_type == BG_TRANSPARENT;
     render_composite(&app.cfg.render, (int)sglue_swapchain().color_format, true, !see_through, see_through && app.panel, app.no_ui ? 0 : ui_pan());
     if (!app.no_ui && !(M.shot_out && M.shot_panel)) ui_draw();
     sg_end_pass();
     sg_commit();
+    mark(P_DRAW);
     if (M.share) shared_output_publish(M.shared, render_output_native(M.share));
+    mark(P_SHARE);
     if (M.film && M.shot_out) save_shot(w, h);
     if (*M.shot_path) { save_shot(w, h); if (M.shot_frame < 0) sapp_request_quit(); }
     double work = (time_now() - t0) * 1000;

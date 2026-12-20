@@ -3,8 +3,10 @@
 #include <windows.h>
 #include <commdlg.h>
 #include <d3d11.h>
+#include <dxgi1_4.h>
 #include <mmsystem.h>
 #include <psapi.h>
+#include <intrin.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include "platform.h"
@@ -144,6 +146,14 @@ const char* platform_gpu_name(void) {
     if (dx) dx->Release();
     return name;
 }
+double platform_thread_ms(void) { // GetThreadTimes only counts in steps of 16 ms; cycles tick like the time stamp counter
+    static ULONG64 tsc0;
+    static double t0;
+    ULONG64 c = 0, tsc = __rdtsc();
+    if (!tsc0) { tsc0 = tsc; t0 = time_now(); return 0; }
+    double ms = (time_now() - t0) * 1000;
+    return QueryThreadCycleTime(GetCurrentThread(), &c) && ms > 1 ? (double)c / ((double)(tsc - tsc0) / ms) : 0;
+}
 float platform_cpu_percent(void) {
     static ULONGLONG c0;
     static double t0;
@@ -171,7 +181,41 @@ void platform_steady(void) {
     if (set && !set(GetCurrentProcess(), 4, &no, sizeof no)) { no.control = 1; set(GetCurrentProcess(), 4, &no, sizeof no); } // 4: ProcessPowerThrottling
     SetErrorMode(SEM_FAILCRITICALERRORS);
 }
+bool platform_in_front(void) { return GetForegroundWindow() == (HWND)sapp_win32_get_hwnd(); }
+const char* platform_gpu_state(void) { // Windows 10 on
+    static char s[120];
+    static IDXGIAdapter3* adapter;
+    ID3D11Device* dev = (ID3D11Device*)sg_d3d11_device();
+    IDXGIDevice* dx = nullptr;
+    IDXGIAdapter* ad = nullptr;
+    if (!adapter && dev && SUCCEEDED(dev->QueryInterface(__uuidof(IDXGIDevice), (void**)&dx)) && SUCCEEDED(dx->GetAdapter(&ad))) ad->QueryInterface(__uuidof(IDXGIAdapter3), (void**)&adapter);
+    if (ad) ad->Release();
+    if (dx) dx->Release();
+    DXGI_QUERY_VIDEO_MEMORY_INFO i = {};
+    if (!adapter || FAILED(adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &i))) return "unknown";
+    str_format(s, sizeof s, "%d of %d MB", (int)(i.CurrentUsage >> 20), (int)(i.Budget >> 20));
+    return s;
+}
+// High is not enough when the program in front runs at High too, or has threads at the very top: then every picture waits for
+// its turn, seconds long with all cores busy. The multimedia scheduler (Vista on) ranks a thread above all of them without
+// asking for an administrator, as it does for sound, for at most 80% of the time.
+static volatile LONG g_level;
+void platform_thread_rank(void) {
+    static thread_local HANDLE task;
+    typedef HANDLE (WINAPI *Join)(LPCWSTR, LPDWORD);
+    typedef BOOL (WINAPI *Leave)(HANDLE);
+    static const HMODULE lib = LoadLibraryExW(L"avrt.dll", nullptr, 0);
+    static const Join join = lib ? (Join)(void*)GetProcAddress(lib, "AvSetMmThreadCharacteristicsW") : nullptr;
+    static const Leave leave = lib ? (Leave)(void*)GetProcAddress(lib, "AvRevertMmThreadCharacteristics") : nullptr;
+    const bool want = g_level >= 2;
+    if (want == (task != nullptr) || !join || !leave) return;
+    DWORD index = 0;
+    if (!want) { leave(task); task = nullptr; }
+    else if (!(task = join(L"Playback", &index))) { static bool told; if (!told) log_line("the multimedia scheduler refused: %lu", GetLastError()); told = true; }
+}
 void platform_set_priority(int level) {
+    InterlockedExchange(&g_level, level);
+    platform_thread_rank();
     const DWORD want = level >= 2 ? HIGH_PRIORITY_CLASS : level == 1 ? ABOVE_NORMAL_PRIORITY_CLASS : NORMAL_PRIORITY_CLASS;
     if (GetPriorityClass(GetCurrentProcess()) != want) SetPriorityClass(GetCurrentProcess(), want);
 }

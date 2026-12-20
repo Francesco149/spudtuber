@@ -3,7 +3,8 @@
 
 1. SG_PIXELFORMAT_BC1_SRGBA: Unity exports most colour textures as DXT1 sRGB; sokol only has linear BC1.
 2. sokol_app accepts D3D feature level 10.0 and 10.1 GPUs (2007-2011 laptops). Our shaders are SM 4.0.
-3. No extra sleep while minimised: the frame limit in main.c paces every frame, and OBS still shows the picture.
+3. The graphics driver starts no helper threads of its own.
+4. No extra sleep while minimised: the frame limit in main.c paces every frame, and OBS still shows the picture.
 """
 import pathlib, re, sys
 root = pathlib.Path(__file__).resolve().parent.parent / "third_party/sokol"
@@ -33,6 +34,7 @@ end = a.index("\n}\n", start) + 3
 a = a[:start] + """_SOKOL_PRIVATE HRESULT _sapp_d3d11_create_device(UINT extra_device_flags) {
     // spudtuber: also accept D3D10-class GPUs, Windows 7 without the 11.1 runtime (it rejects the list with 11_1),
     // and fall back to the software rasteriser. SPUDTUBER_D3D=10 or =warp forces those paths for testing.
+    // The driver draws on our thread: a busy program in front can keep its helper threads waiting for seconds, ours not.
     const UINT device_flags = D3D11_CREATE_DEVICE_SINGLETHREADED | D3D11_CREATE_DEVICE_BGRA_SUPPORT | extra_device_flags;
     const D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0 };
     char mode[8] = {0};
@@ -41,7 +43,8 @@ a = a[:start] + """_SOKOL_PRIVATE HRESULT _sapp_d3d11_create_device(UINT extra_d
     HRESULT hr = E_FAIL;
     for (int driver = mode[0] == 'w' ? 1 : 0; driver < 2 && FAILED(hr); driver++) {
         for (int first = mode[0] == '1' ? 3 : 0; first < 4 && FAILED(hr); first += first ? 4 : 1) {
-            hr = D3D11CreateDevice(NULL, driver ? D3D_DRIVER_TYPE_WARP : D3D_DRIVER_TYPE_HARDWARE, NULL, device_flags, levels + first, (UINT)(4 - first),
+            hr = D3D11CreateDevice(NULL, driver ? D3D_DRIVER_TYPE_WARP : D3D_DRIVER_TYPE_HARDWARE, NULL,
+                                   device_flags | (driver ? 0 : D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS), levels + first, (UINT)(4 - first),
                                    D3D11_SDK_VERSION, &_sapp.d3d11.device, &result, &_sapp.d3d11.device_context);
         }
     }

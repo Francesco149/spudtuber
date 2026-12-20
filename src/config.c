@@ -65,7 +65,7 @@ void config_default(Config* c) {
                                  .light_intensity = 0.8f, .ambient_intensity = 0.2f, .light_yaw = -25, .light_pitch = 35, .shade_strength = 1, .outline_scale = 1};
     c->view = (ViewSettings){.yaw = 0, .pitch = 2, .distance = 1.2f, .fov = 30};
     c->track_threads = 1;
-    c->priority = 2; // measured: with every core busy only this one never misses a picture
+    c->priority = 2; // measured: with every core busy only this one never misses a picture (platform_thread_rank())
     c->window_w = 1100;
     c->window_h = 760;
     config_apply_quality(c, 2);

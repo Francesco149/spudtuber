@@ -49,6 +49,7 @@ const NnKernels* nn_kernels_pick(void);   // best for this CPU; SPUD_TRACK_CPU=s
 // ---- threads -------------------------------------------------------------------------------------
 typedef struct NnPool NnPool;
 NnPool* nn_pool_create(int threads);      // including the caller; workers sleep between runs
+extern void (*nn_worker_hook)(void);     // each worker calls it before a run, if set
 void nn_pool_destroy(NnPool* p);
 int nn_pool_threads(const NnPool* p);
 void nn_pool_run(NnPool* p, void (*fn)(void* ctx, int tid), void* ctx); // on every thread; returns when all are done

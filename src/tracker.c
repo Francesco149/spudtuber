@@ -1,7 +1,9 @@
 // tracker.c - see tracker.h
 #include "tracker.h"
+#include "platform.h"
 #include "thread.h"
 #include "track/face_track.h"
+#include "track/nn.h"
 
 static struct {
     Mutex lock;
@@ -97,8 +99,10 @@ static void worker(void* arg) {
     int pics = 0, tracks = 0, fails = 0;
     float ms = 0;
     FaceResult* res = XNEW(FaceResult);
+    nn_worker_hook = platform_thread_rank;
     while (!T.quit) {
         char want[512];
+        platform_thread_rank();
         mutex_lock(&T.lock);
         bool changed = seen != T.revision, scan = T.rescan;
         int view = T.view_mode;

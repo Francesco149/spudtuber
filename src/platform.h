@@ -19,10 +19,14 @@ void platform_window_ready(void);                          // once, after the wi
 void platform_set_on_top(bool on);
 const char* platform_system_font(void);                    // a font with Japanese glyphs, or NULL
 const char* platform_gpu_name(void);
+void platform_thread_rank(void);                           // each thread that must be on time calls it now and then: follows the priority
+double platform_thread_ms(void);                           // processor time the calling thread has had, to tell working from waiting
 float platform_cpu_percent(void);                          // of this process, 100 = one core
 size_t platform_memory(void);                              // bytes of this process
 bool platform_find_warudo(char* out, size_t cap);          // its StreamingAssets folder
 void platform_steady(void);                                // exact timers, and no slowing down while another window is in front
+bool platform_in_front(void);
+const char* platform_gpu_state(void);                      // graphics memory in use and allowed
 void platform_set_priority(int level);                     // 0 normal, 1 above normal, 2 high. Cheap: call it again to undo what others set
 
 // microphone: the callback gets mono floats on its own thread

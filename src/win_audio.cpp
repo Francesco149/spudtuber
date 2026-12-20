@@ -63,6 +63,7 @@ static void mic_thread(void* arg) {
     float mono[1024];
     int ch = m->fmt->nChannels, bytes = m->fmt->wBitsPerSample / 8;
     while (!m->quit) {
+        platform_thread_rank();
         if (WaitForSingleObject(m->ready, 200) != WAIT_OBJECT_0) {
             UINT32 pad;
             if (m->client->GetCurrentPadding(&pad) == AUDCLNT_E_DEVICE_INVALIDATED) break;

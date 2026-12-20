@@ -7,6 +7,7 @@
 #include <qedit.h>
 #include <new>
 #include "capture.h"
+#include "platform.h"
 #if defined(__SSE2__) || defined(_M_X64)
 #include <emmintrin.h>
 #endif
@@ -91,6 +92,7 @@ struct Camera {
     uint8_t* bgra; int ow, oh, step;
 };
 STDMETHODIMP Grabber::BufferCB(double, BYTE* data, LONG size) { // the driver's thread: only copy, newest picture wins
+    platform_thread_rank();
     double now = time_now();
     if (now - cam->time < 0.002) Sleep(8); // some drivers, the PS3 Eye's without a camera, send empty pictures as fast as they can
     AcquireSRWLockExclusive(&cam->lock);

@@ -13,11 +13,13 @@ int main(int argc, char** argv) {
     printf("handle %x size %ux%u format %u\n", i[0], i[1], i[2], i[3]);
     ID3D11Device* dev; ID3D11DeviceContext* ctx; ID3D11Texture2D *tex = nullptr, *cpu = nullptr;
     if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &dev, nullptr, &ctx))) return 2;
-    if (FAILED(dev->OpenSharedResource((HANDLE)(ULONG_PTR)i[0], __uuidof(ID3D11Texture2D), (void**)&tex))) { printf("cannot open the texture\n"); return 3; }
+    HRESULT hr = S_OK;
+    if (FAILED(hr = dev->OpenSharedResource((HANDLE)(ULONG_PTR)i[0], __uuidof(ID3D11Texture2D), (void**)&tex))) { printf("cannot open the texture: %lx\n", hr); return 3; }
     D3D11_TEXTURE2D_DESC d; tex->GetDesc(&d); d.Usage = D3D11_USAGE_STAGING; d.BindFlags = d.MiscFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
     dev->CreateTexture2D(&d, nullptr, &cpu);
     unsigned last = 0; int changed = 0; size_t clear = 0, solid = 0, partial = 0, bad = 0;
-    for (int f = 0; f < 30; f++) {
+    const int frames = argc > 2 ? atoi(argv[2]) : 30;
+    for (int f = 0; f < frames; f++) {
         ctx->CopyResource(cpu, tex);
         D3D11_MAPPED_SUBRESOURCE m;
         if (FAILED(ctx->Map(cpu, 0, D3D11_MAP_READ, 0, &m))) return 4;
@@ -27,5 +29,5 @@ int main(int argc, char** argv) {
         ctx->Unmap(cpu, 0);
         changed += f && sum != last; last = sum; Sleep(33);
     }
-    printf("see-through %zu, solid %zu, edges %zu, not premultiplied %zu, frames that changed %d of 29\n", clear, solid, partial, bad, changed);
+    printf("see-through %zu, solid %zu, edges %zu, not premultiplied %zu, frames that changed %d of %d\n", clear, solid, partial, bad, changed, frames - 1);
 }
