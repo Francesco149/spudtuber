@@ -85,7 +85,8 @@ bool platform_find_warudo(char* out, size_t cap) { // for tests: point SPUDTUBER
     str_copy(out, cap, e);
     return true;
 }
-void platform_play_nice(void) {}
+void platform_steady(void) {}
+void platform_set_priority(int level) { (void)level; }
 
 int mic_list(MicDevice* out, int cap) { (void)out; (void)cap; return 0; }
 void* mic_open(const char* name, MicCallback cb, void* user, char* err, size_t n) { (void)name; (void)cb; (void)user; str_format(err, n, "Microphones are not supported on macOS yet"); return NULL; }

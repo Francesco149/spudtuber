@@ -575,6 +575,11 @@ static void tab_speed() {
     str_format(t, sizeof t, "%.0f frames a second, %.1f ms of work each\nCPU: %.0f%% of one core, memory: %.0f MB\nPicture: %d x %d, %d triangles\n%s", app.fps, app.frame_ms, app.cpu, (double)app.memory / 1048576.0, s->width, s->height, s->triangles, platform_gpu_name());
     ImGui::Spacing();
     note(t);
+#ifdef _WIN32
+    ImGui::Spacing();
+    static const char* const ranks[] = {"Normal", "Above normal", "High"};
+    choice("Priority", &c.priority, ranks, 3, "Who goes first when the processor is busy. High keeps the avatar smooth while a game or another program is in front; the app needs little, so the others hardly notice. With Normal it can freeze then.");
+#endif
     if (section("Details", c.quality == 4)) {
         bool ch = false;
         label("Frames a second");

@@ -161,9 +161,19 @@ size_t platform_memory(void) {
     m.cb = sizeof m;
     return GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&m, sizeof m) ? m.PrivateUsage : 0;
 }
-void platform_play_nice(void) {
+void platform_steady(void) {
     timeBeginPeriod(1); // Sleep(1) that means it: the frame limiter depends on it
+    // Windows 11 takes those exact timers away from a program whose window is covered or minimised, and both 10 and 11 may
+    // run it on slow, thrifty cores. OBS still shows the avatar then, so say no to both. Windows 10 only knows the second.
+    typedef BOOL (WINAPI *SetInfo)(HANDLE, int, void*, DWORD);
+    struct { ULONG version, control, state; } no = {1, 1 | 4, 0}; // PROCESS_POWER_THROTTLING_EXECUTION_SPEED, _IGNORE_TIMER_RESOLUTION
+    SetInfo set = (SetInfo)(void*)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "SetProcessInformation"); // Windows 8 on
+    if (set && !set(GetCurrentProcess(), 4, &no, sizeof no)) { no.control = 1; set(GetCurrentProcess(), 4, &no, sizeof no); } // 4: ProcessPowerThrottling
     SetErrorMode(SEM_FAILCRITICALERRORS);
+}
+void platform_set_priority(int level) {
+    const DWORD want = level >= 2 ? HIGH_PRIORITY_CLASS : level == 1 ? ABOVE_NORMAL_PRIORITY_CLASS : NORMAL_PRIORITY_CLASS;
+    if (GetPriorityClass(GetCurrentProcess()) != want) SetPriorityClass(GetCurrentProcess(), want);
 }
 
 // Warudo is a Steam game: look in every Steam library for its data folder.

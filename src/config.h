@@ -23,6 +23,7 @@ typedef struct Config {
     int track_fps;           // face tracking rate limit
     int track_quality;       // 0..2, face_track.h
     int track_threads;
+    int priority;            // against other programs: 0 normal, 1 above normal, 2 high
     bool preview;            // show the camera picture in the panel, behind the points found on the face
     bool spout;              // share the picture with OBS (Windows)
     bool on_top;

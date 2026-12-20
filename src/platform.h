@@ -22,7 +22,8 @@ const char* platform_gpu_name(void);
 float platform_cpu_percent(void);                          // of this process, 100 = one core
 size_t platform_memory(void);                              // bytes of this process
 bool platform_find_warudo(char* out, size_t cap);          // its StreamingAssets folder
-void platform_play_nice(void);                             // priorities and timers that keep other programs smooth
+void platform_steady(void);                                // exact timers, and no slowing down while another window is in front
+void platform_set_priority(int level);                     // 0 normal, 1 above normal, 2 high. Cheap: call it again to undo what others set
 
 // microphone: the callback gets mono floats on its own thread
 typedef void (*MicCallback)(const float* samples, int count, int rate, void* user);

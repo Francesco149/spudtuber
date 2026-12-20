@@ -32,7 +32,7 @@ static struct {
     int drag_button; bool shot_panel; FILE* film; int film_left;
     // command line
     char shot[1024]; int shot_frame, frame; double bench; double bench_start; char cli_avatar[1024], cli_scene[256], cli_camera[512], cli_config[1024]; bool temp_config; int w, h;
-    double soak_at, b_track, b_cloth, b_render, b_total, b_worst; int b_n;
+    double soak_at, b_track, b_cloth, b_render, b_total, b_worst; int b_n; float b_dt[1 << 15];
     RenderOutput* shot_out; char shot_path[1100];
     WarudoScene pending_scene; bool have_pending; PoseSettings pending_pose; bool have_pose;
     float demo_yaw;
@@ -317,6 +317,7 @@ static void demo_track(TrackFrame* t, double time) {
 }
 
 // ---- sokol callbacks --------------------------------------------------------------------------------
+static void pin_priority(void);
 static void init(void) {
     sg_setup(&(sg_desc){.environment = sglue_environment(), .logger.func = slog_func, .image_pool_size = 512, .view_pool_size = 1024, .buffer_pool_size = 512, .sampler_pool_size = 512});
     if (!sg_isvalid()) { log_line("graphics could not start"); sapp_quit(); return; }
@@ -324,6 +325,7 @@ static void init(void) {
     render_init();
     ui_init();
     platform_window_ready();
+    pin_priority();
     platform_set_on_top(app.cfg.on_top);
     M.lips = lipsync_create();
     tracker_configure(*M.cli_camera ? M.cli_camera : app.cfg.camera, app.cfg.track_fps, app.cfg.track_quality, app.cfg.track_threads, VIEW_NONE);
@@ -336,11 +338,16 @@ static void init(void) {
     if (!*M.cli_scene || !app_import_warudo(M.cli_scene)) app_load_avatar(app.cfg.avatar);
     M.started = M.last = M.fps_t = time_now();
 }
+static int by_size(const void* a, const void* b) { float x = *(const float*)a, y = *(const float*)b; return (x > y) - (x < y); }
+static void pin_priority(void) { // drawing without a graphics chip keeps several cores busy: that must not come before everything else
+    platform_set_priority(str_ifind(platform_gpu_name(), "Basic Render") ? mini(app.cfg.priority, 1) : app.cfg.priority);
+}
 static void bench_tick(double dt, double work_ms) {
     if (M.bench <= 0 || app.load != LOAD_IDLE || !app.avatar) return;
     double now = time_now();
     if (M.bench_start == 0) { M.bench_start = now + 2; platform_cpu_percent(); return; } // let it settle
     if (now < M.bench_start) return;
+    if (M.b_n < ARRAY_LEN(M.b_dt)) M.b_dt[M.b_n] = (float)(dt * 1000);
     M.b_n++;
     M.b_total += work_ms;
     M.b_cloth += cloth_ms(app.cloth);
@@ -355,6 +362,10 @@ static void bench_tick(double dt, double work_ms) {
                  M.b_total / M.b_n, M.b_cloth / M.b_n, M.b_render / M.b_n, M.b_worst, platform_cpu_percent(), platform_memory() / 1048576.0);
         log_line("bench: picture %dx%d msaa %d, %d draws, %d triangles, %d cloth points; tracking %s %.1f ms at %.0f/s, camera %.0f/s", r->width, r->height, r->msaa, r->draws, r->triangles,
                  cloth_particles(app.cloth), s.message, s.ms, s.track_fps, s.camera_fps);
+        int n = mini(M.b_n, ARRAY_LEN(M.b_dt)), late = 0;
+        qsort(M.b_dt, (size_t)n, sizeof *M.b_dt, by_size);
+        for (int i = 0; i < n; i++) late += M.b_dt[i] > 1500.0f / (float)maxi(app.cfg.fps, 10);
+        log_line("bench: time between frames: half under %.1f ms, 99%% under %.1f ms, %d of %d late; priority %d", M.b_dt[n / 2], M.b_dt[(int)((float)(n - 1) * 0.99f)], late, n, app.cfg.priority);
         M.bench = 0;
         if (!*M.shot) sapp_request_quit();
     }
@@ -425,6 +436,7 @@ static void frame(void) {
         M.fps_n = 0;
         M.work = 0;
         M.fps_t = now;
+        pin_priority(); // again and again: game boosters and task managers change it
         watch_speed(now);
     }
     bench_tick(dt, work);
@@ -506,7 +518,7 @@ static void cleanup(void) {
 
 sapp_desc sokol_main(int argc, char* argv[]) {
     platform_args(argc, argv);
-    platform_play_nice();
+    platform_steady();
     config_default(&app.cfg);
     platform_data_dir(app.data_dir, sizeof app.data_dir);
     M.shot_frame = 90;

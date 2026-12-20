@@ -11,7 +11,7 @@ typedef struct Field { const char *group, *name; FieldType type; int offset, cap
 static const Field fields[] = {
     STR("", "avatar", avatar), STR("", "camera", camera), STR("", "mic", mic), STR("", "background", background),
     {"", "quality", F_I, OFF(quality), 0, 0, 4}, {"", "quality_auto", F_B, OFF(quality_auto), 0, 0, 0}, {"", "fps", F_I, OFF(fps), 0, 10, 240},
-    {"", "track_fps", F_I, OFF(track_fps), 0, 5, 60}, {"", "track_quality", F_I, OFF(track_quality), 0, 0, 2}, {"", "track_threads", F_I, OFF(track_threads), 0, 1, 4},
+    {"", "track_fps", F_I, OFF(track_fps), 0, 5, 60}, {"", "track_quality", F_I, OFF(track_quality), 0, 0, 2}, {"", "track_threads", F_I, OFF(track_threads), 0, 1, 4}, {"", "priority", F_I, OFF(priority), 0, 0, 2},
     {"", "preview", F_B, OFF(preview), 0, 0, 0, 2}, {"", "spout", F_B, OFF(spout), 0, 0, 0},
     {"", "on_top", F_B, OFF(on_top), 0, 0, 0}, {"", "hide_hint", F_B, OFF(hide_hint), 0, 0, 0}, {"", "warudo_asked", F_B, OFF(warudo_asked), 0, 0, 0},
     {"", "window_w", F_I, OFF(window_w), 0, 320, 7680}, {"", "window_h", F_I, OFF(window_h), 0, 240, 4320},
@@ -65,6 +65,7 @@ void config_default(Config* c) {
                                  .light_intensity = 0.8f, .ambient_intensity = 0.2f, .light_yaw = -25, .light_pitch = 35, .shade_strength = 1, .outline_scale = 1};
     c->view = (ViewSettings){.yaw = 0, .pitch = 2, .distance = 1.2f, .fov = 30};
     c->track_threads = 1;
+    c->priority = 2; // measured: with every core busy only this one never misses a picture
     c->window_w = 1100;
     c->window_h = 760;
     config_apply_quality(c, 2);
