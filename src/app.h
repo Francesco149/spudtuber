@@ -33,7 +33,7 @@ typedef struct App {
     TrackFrame track; float vowel[5], voice;
     bool mic_on; char mic_message[256]; MicDevice mics[24]; int mic_count;
     bool sharing; char share_message[128];
-    float fps, frame_ms, cpu; size_t memory;
+    float fps, frame_ms, pause_ms, cpu; size_t memory;
     Preview preview;
     bool quit, no_ui, fullscreen_output;
     bool test_motion;                        // --demo: move without a camera

@@ -196,6 +196,43 @@ const char* platform_gpu_state(void) { // Windows 10 on
     str_format(s, sizeof s, "%d of %d MB", (int)(i.CurrentUsage >> 20), (int)(i.Budget >> 20));
     return s;
 }
+// The graphics chip has a queue of its own, and the processor's priority means nothing there: behind a game that keeps it busy
+// a picture waits until everything the game has handed over is drawn. Only the real-time class goes first; "high" changes
+// nothing. Neither needs an administrator. NVIDIA cards that do their own scheduling get "high", as in OBS: real-time can
+// lock them up when their memory is full, and they share fairly by themselves.
+static bool own_scheduling(const LUID& id) { // D3DKMT_WDDM_2_7_CAPS: Windows 10 2004 on
+    struct { LUID id; UINT adapter; } open = {id, 0};
+    UINT caps = 0;
+    struct { UINT adapter; int type; void* data; UINT size; } ask = {0, 70, &caps, sizeof caps};
+    typedef LONG (WINAPI *Call)(void*);
+    HMODULE g = GetModuleHandleW(L"gdi32.dll");
+    Call from_id = (Call)(void*)GetProcAddress(g, "D3DKMTOpenAdapterFromLuid"), query = (Call)(void*)GetProcAddress(g, "D3DKMTQueryAdapterInfo"), shut = (Call)(void*)GetProcAddress(g, "D3DKMTCloseAdapter");
+    if (!from_id || !query || !shut || from_id(&open) != 0) return false;
+    ask.adapter = open.adapter;
+    bool on = query(&ask) == 0 && (caps & 2); // HwSchEnabled
+    shut(&open.adapter);
+    return on;
+}
+static void gpu_rank(int level) {
+    static int done = -1;
+    ID3D11Device* dev = (ID3D11Device*)sg_d3d11_device();
+    IDXGIDevice* dx = nullptr;
+    IDXGIAdapter* ad = nullptr;
+    if (done == level || !dev || FAILED(dev->QueryInterface(__uuidof(IDXGIDevice), (void**)&dx))) return;
+    done = level;
+    DXGI_ADAPTER_DESC d = {};
+    if (SUCCEEDED(dx->GetAdapter(&ad))) { ad->GetDesc(&d); ad->Release(); }
+    const bool own = own_scheduling(d.AdapterLuid);
+    typedef LONG (WINAPI *SetClass)(HANDLE, int);
+    SetClass set = (SetClass)(void*)GetProcAddress(GetModuleHandleW(L"gdi32.dll"), "D3DKMTSetProcessSchedulingPriorityClass"); // 2 normal ... 5 real-time
+    const int want = level >= 2 ? (d.VendorId == 0x10DE && own ? 4 : 5) : level == 1 ? 3 : 2;
+    LONG r = -1;
+    int got = want;
+    if (set) while ((r = set(GetCurrentProcess(), got)) != 0 && got > 2) got--;
+    HRESULT h = dx->SetGPUThreadPriority(level >= 2 ? 7 : 0);
+    dx->Release();
+    log_line("graphics priority %d of 5%s%s%s", r == 0 ? got : 2, r == 0 && got == want ? "" : " (Windows refused more)", FAILED(h) ? ", not for the thread" : "", own ? ", the card schedules by itself" : "");
+}
 // High is not enough when the program in front runs at High too, or has threads at the very top: then every picture waits for
 // its turn, seconds long with all cores busy. The multimedia scheduler (Vista on) ranks a thread above all of them without
 // asking for an administrator, as it does for sound, for at most 80% of the time.
@@ -215,6 +252,7 @@ void platform_thread_rank(void) {
 }
 void platform_set_priority(int level) {
     InterlockedExchange(&g_level, level);
+    gpu_rank(level);
     platform_thread_rank();
     const DWORD want = level >= 2 ? HIGH_PRIORITY_CLASS : level == 1 ? ABOVE_NORMAL_PRIORITY_CLASS : NORMAL_PRIORITY_CLASS;
     if (GetPriorityClass(GetCurrentProcess()) != want) SetPriorityClass(GetCurrentProcess(), want);

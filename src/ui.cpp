@@ -572,13 +572,13 @@ static void tab_speed() {
     if (c.quality_auto) note("Chosen for you. It steps down by itself if this PC cannot keep up.");
     char t[300];
     const RenderStats* s = render_stats();
-    str_format(t, sizeof t, "%.0f frames a second, %.1f ms of work each\nCPU: %.0f%% of one core, memory: %.0f MB\nPicture: %d x %d, %d triangles\n%s", app.fps, app.frame_ms, app.cpu, (double)app.memory / 1048576.0, s->width, s->height, s->triangles, platform_gpu_name());
+    str_format(t, sizeof t, "%.0f frames a second, longest pause %.0f ms\n%.1f ms of work for each\nCPU: %.0f%% of one core, memory: %.0f MB\nPicture: %d x %d, %d triangles\n%s", app.fps, app.pause_ms, app.frame_ms, app.cpu, (double)app.memory / 1048576.0, s->width, s->height, s->triangles, platform_gpu_name());
     ImGui::Spacing();
     note(t);
 #ifdef _WIN32
     ImGui::Spacing();
     static const char* const ranks[] = {"Normal", "Above normal", "High"};
-    choice("Priority", &c.priority, ranks, 3, "Who goes first when the processor is busy. High keeps the avatar smooth while a game or another program is in front; the app needs little, so the others hardly notice. With Normal it can freeze then.");
+    choice("Priority", &c.priority, ranks, 3, "Who goes first when the processor or the graphics card is busy. High keeps the avatar smooth while a game or another program is in front; the app needs little, so the others hardly notice. With Normal it can freeze then.");
 #endif
     if (section("Details", c.quality == 4)) {
         bool ch = false;

@@ -1,7 +1,7 @@
 // busy.cpp - stands in for a heavy game: takes the keyboard focus and keeps every core busy, so that a --bench of spudtuber
 // running beside it shows what is left for a program that is not in front.
 //   zig c++ -target x86_64-windows-gnu -O2 tests/win/busy.cpp -luser32 -lgdi32 -ld3d11 -ldxgi -ld3dcompiler_47 -o build/win/busy.exe
-//   busy SECONDS THREADS [beside | cover | minimise | behind] [gpu DRAWS LOOPS] [vram MB] [rank N] [high]
+//   busy SECONDS THREADS [beside | cover | minimise | behind] [gpu DRAWS LOOPS] [vram MB] [rank N] [high] [split]
 // Where spudtuber's window is meanwhile (behind: it keeps the focus); a picture of DRAWS full-screen draws of LOOPS steps for
 // each pixel, as fast as the graphics chip can (20 draws of 2000 are about 30 ms on a fast card); and so much of its memory in use.
 #include <windows.h>
@@ -11,6 +11,7 @@
 #include <string.h>
 static volatile bool g_quit;
 static int g_rank;
+static bool g_split;
 static DWORD WINAPI burn(void*) { SetThreadPriority(GetCurrentThread(), g_rank); volatile double x = 1; while (!g_quit) for (int i = 0; i < 10000; i++) x = x * 1.0000001 + 1e-9; return 0; }
 static int g_drawn, g_draws = 1, g_loops = 4000, g_vram;
 static DWORD WINAPI burn_gpu(void* window) { // a game that draws as fast as it can; its own busy threads must not hold it up
@@ -40,7 +41,7 @@ static DWORD WINAPI burn_gpu(void* window) { // a game that draws as fast as it 
     for (; !g_quit; g_drawn++) {
         ctx->OMSetRenderTargets(1, &rt, nullptr); ctx->RSSetViewports(1, &port); ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         ctx->VSSetShader(vs, nullptr, 0); ctx->PSSetShader(ps, nullptr, 0);
-        for (int i = 0; i < g_draws; i++) ctx->Draw(3, 0);
+        for (int i = 0; i < g_draws; i++) { ctx->Draw(3, 0); if (g_split) ctx->Flush(); }
         const float grey[4] = {0.5f, 0.5f, 0.5f, 1};
         for (int i = 0; i < 8 && held; i++) ctx->ClearRenderTargetView(hold[(g_drawn * 8 + i) % held], grey);
         sc->Present(0, 0);
@@ -63,6 +64,7 @@ int main(int argc, char** argv) {
     for (int i = 4; i < argc; i++) {
         if (!strcmp(argv[i], "gpu")) { draw = true; if (i + 2 < argc && atoi(argv[i + 1])) { g_draws = atoi(argv[i + 1]); g_loops = atoi(argv[i + 2]); } }
         if (!strcmp(argv[i], "rank") && i + 1 < argc) g_rank = atoi(argv[i + 1]); // of the busy threads: 2 highest, 15 time critical
+        if (!strcmp(argv[i], "split")) g_split = true; // hand the draws over one by one, as games do: others get a chance in between
         if (!strcmp(argv[i], "high")) SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
         if (!strcmp(argv[i], "vram") && i + 1 < argc) { draw = true; g_vram = atoi(argv[i + 1]); }
     }

@@ -34,7 +34,7 @@ static struct {
     char shot[1024]; int shot_frame, frame; double bench; double bench_start; char cli_avatar[1024], cli_scene[256], cli_camera[512], cli_config[1024]; bool temp_config; int w, h;
     double soak_at, b_track, b_cloth, b_render, b_total, b_worst; int b_n; float b_dt[1 << 15];
     RenderOutput* shot_out; char shot_path[1100];
-    double part[8], part_at, cpu_at, stall_at; int stalls; // where the time of this picture went
+    float pause; double part[8], part_at, cpu_at, stall_at; int stalls; // where the time of this picture went
     WarudoScene pending_scene; bool have_pending; PoseSettings pending_pose; bool have_pose;
     float demo_yaw;
 } M;
@@ -458,12 +458,15 @@ static void frame(void) {
     if (*M.shot_path) { save_shot(w, h); if (M.shot_frame < 0) sapp_request_quit(); }
     double work = (time_now() - t0) * 1000;
     M.work += work;
+    M.pause = maxf(M.pause, (float)(dt * 1000));
     M.fps_n++;
     if (now - M.fps_t > 0.5) {
         app.fps = (float)(M.fps_n / (now - M.fps_t));
         app.frame_ms = (float)(M.work / M.fps_n);
         if (M.bench <= 0) app.cpu = platform_cpu_percent();
         app.memory = platform_memory();
+        app.pause_ms = M.pause;
+        M.pause = 0;
         M.fps_n = 0;
         M.work = 0;
         M.fps_t = now;
