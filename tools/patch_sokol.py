@@ -3,6 +3,7 @@
 
 1. SG_PIXELFORMAT_BC1_SRGBA: Unity exports most colour textures as DXT1 sRGB; sokol only has linear BC1.
 2. sokol_app accepts D3D feature level 10.0 and 10.1 GPUs (2007-2011 laptops). Our shaders are SM 4.0.
+3. No extra sleep while minimised: the frame limit in main.c paces every frame, and OBS still shows the picture.
 """
 import pathlib, re, sys
 root = pathlib.Path(__file__).resolve().parent.parent / "third_party/sokol"
@@ -21,7 +22,7 @@ if "BC1_SRGBA" not in g:
     dup(r"^        case SG_PIXELFORMAT_BC1_RGBA: +return WGPU.*$", "        case SG_PIXELFORMAT_BC1_SRGBA:      return WGPUTextureFormat_BC1RGBAUnormSrgb;")
     dup(r"^        case SG_PIXELFORMAT_BC1_RGBA: +return VK_.*$", "        case SG_PIXELFORMAT_BC1_SRGBA:      return VK_FORMAT_BC1_RGBA_SRGB_BLOCK;")
 if "spudtuber: D3D10.0" not in g:
-    # 3. the standard sample pattern needs feature level 10.1; below that only quality 0 exists
+    # the standard sample pattern needs feature level 10.1; below that only quality 0 exists
     g, n = re.subn(r"\(UINT\)D3D11_STANDARD_MULTISAMPLE_PATTERN|D3D11_STANDARD_MULTISAMPLE_PATTERN",
                    "(_sg_d3d11_GetFeatureLevel(_sg.d3d11.dev) >= D3D_FEATURE_LEVEL_10_1 ? (UINT)D3D11_STANDARD_MULTISAMPLE_PATTERN : 0) /* spudtuber: D3D10.0 */", g)
     assert n, "multisample pattern"
@@ -47,5 +48,8 @@ a = a[:start] + """_SOKOL_PRIVATE HRESULT _sapp_d3d11_create_device(UINT extra_d
     return hr;
 }
 """ + a[end:]
+a, n = re.subn(r"    if \(!from_winproc\) \{\n        if \(IsIconic\(_sapp\.win32\.hwnd\)\) \{\n            Sleep\(.*\);\n        \}\n    \}\n",
+               "    // spudtuber: no extra sleep while minimised\n", a)
+assert n or "spudtuber: no extra sleep" in a, "sleep while minimised"
 (root / "sokol_app.h").write_text(a)
 print("sokol patched")

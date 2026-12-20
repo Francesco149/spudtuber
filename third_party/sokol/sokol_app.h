@@ -10476,11 +10476,7 @@ _SOKOL_PRIVATE void _sapp_win32_frame(bool from_winproc) {
     #if defined(SOKOL_GLCORE)
         _sapp_wgl_swap_buffers();
     #endif
-    if (!from_winproc) {
-        if (IsIconic(_sapp.win32.hwnd)) {
-            Sleep((DWORD)(16 * _sapp.desc.swap_interval));
-        }
-    }
+    // spudtuber: no extra sleep while minimised
 }
 
 _SOKOL_PRIVATE LRESULT CALLBACK _sapp_win32_wndproc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
